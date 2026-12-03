@@ -184,7 +184,10 @@ Full recipes, including Elastic Chainlink quoting, List merkle proofs, Dutch auc
   - ABIs with every v1.3 custom error, so viem decodes reverts by name.
 - [scripts/rehearsal.ts](scripts/rehearsal.ts): an end-to-end run of every flow on an anvil mainnet fork. It asserts balances and that the local hashes match the on-chain `getProposalHash`. Use it as worked examples.
 - [scripts/cast-flow.sh](scripts/cast-flow.sh): the same flow with Foundry only (`cast wallet sign --data`, `cast send createLOAN`).
-- [assets/deployments.json](assets/deployments.json): addresses per chain id. [assets/abi/](assets/abi/): full ABIs of the v1.3 contracts.
+- [assets/deployments.json](assets/deployments.json): addresses per chain id.
+- [assets/abi/](assets/abi/): full ABIs of the v1.3 contracts.
+  - Use them with clients other than the viem helper (web3.py, ethers, other languages), or to decode arbitrary calldata and events. In TypeScript, use `scripts/pwn-v1.3.ts`.
+  - Inside this repo, regenerate one with `forge inspect <Contract> abi --json`.
 
 ## References
 
@@ -194,4 +197,4 @@ Full recipes, including Elastic Chainlink quoting, List merkle proofs, Dutch auc
 - [references/accept-and-manage.md](references/accept-and-manage.md): pre-accept checklist and code for accept, repay, claim, extend, refinance, revoke and reading loans.
 - [references/chainlink.md](references/chainlink.md): feed paths, denominations, registry, staleness and quoting.
 - [references/errors.md](references/errors.md): every custom error with its selector, cause and fix.
-- [references/sdk-api-docs.md](references/sdk-api-docs.md): the PWNDAO `pwn-sdks` (what works for v1.3 and what doesn't), the PWN backend API, and where the public docs are outdated.
+- [references/sdk-api-docs.md](references/sdk-api-docs.md): the PWNDAO `pwn-sdks` (what works for v1.3, which packages need wagmi, when to use it instead of the helper, its subgraph), the PWN backend API, and where the public docs are outdated.

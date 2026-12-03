@@ -108,7 +108,7 @@ await walletClient.writeContract({ address: proposalContractAddr, abi: proposalA
 
 ## Discovering proposals
 
-- **On-chain proposals:** index `ProposalMade` on each proposal contract. The event carries the full struct; decode it with `proposalAbi(kind)`. Public RPCs often cap `eth_getLogs` ranges, so use recent block windows or an indexer.
+- **On-chain proposals:** index `ProposalMade` on each proposal contract. The event carries the full struct; decode it with `proposalAbi(kind)`. Public RPCs often cap `eth_getLogs` ranges, so use recent block windows or an indexer, such as the self-deployed subgraph from `pwn-sdks` (see [sdk-api-docs.md](sdk-api-docs.md)).
 - **Off-chain proposals:** there is no on-chain registry. The PWN app stores them in its backend (`api.pwn.xyz`); see [sdk-api-docs.md](sdk-api-docs.md#pwn-backend-api). The backend is unofficial and may be unavailable, so check that it responds before relying on it. Otherwise the counterparty must send you `{proposal, signature, proof?}` directly.
 - **Liveness check** before relying on any proposal:
   - `now < expiration` (Dutch: the auction window);
