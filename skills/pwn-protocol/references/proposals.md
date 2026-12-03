@@ -86,7 +86,7 @@ Hook contracts in `src/periphery/hook/`:
 - lender: Aave, Compound and ERC-4626 sourcing (principal is withdrawn on create, repayments are supplied back), and direct repayment (pushes repayments straight to the lender instead of the vault);
 - borrower: refinance (repays an existing loan from the new principal).
 
-None are deployed in `deployments/protocol/v1.5.json`, so with no hook every repayment waits in the vault for `claimRepayment`. A LOAN holder can set or clear its own repayment hook later with `updateLenderRepaymentHook(loanId, hook, data)`. The hook is keyed by `(holder, loanId)` and is not inherited when the LOAN token is transferred.
+None are deployed in `deployments/protocol/v1.5.json`, so for an ordinary lender every repayment waits in `PWNLoan` for `claimRepayment`. The exception is `PWNCrowdsourceLenderVault`, which implements the hook interfaces itself and commits to itself as create and repayment hook in its offer's `proposerSpecHash`, so repayments on its loans go straight to the vault. A LOAN holder can set or clear its own repayment hook later with `updateLenderRepaymentHook(loanId, hook, data)`. The hook is keyed by `(holder, loanId)` and is not inherited when the LOAN token is transferred.
 
 ## Raw `cast` recipes (Installments, no script)
 

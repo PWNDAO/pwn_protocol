@@ -12,11 +12,11 @@ A product implements four modules for the loans it creates: proposal (accept and
 
 | Product | Deployed | Proposer can be | Collateral | Interest | Default when | Liquidation |
 |---|---|---|---|---|---|---|
-| Installments | mainnet, Sepolia | lender or borrower | ERC-20 | simple, accrues per second on outstanding principal | debt > linearly falling debt limit | **LOAN holder only**, takes all collateral, pays nothing |
+| Installments | mainnet, Sepolia | lender or borrower | ERC-20 | simple, on outstanding principal, in whole-bps steps | debt > linearly falling debt limit | **LOAN holder only**, takes all collateral, pays nothing |
 | Fixed | no | lender or borrower | ERC-20 | the full-term interest is owed from day 0 | `duration` elapsed **or** collateral ≤ debt at LLTV | anyone: pays debt (+ surplus to borrower), takes collateral |
-| Stable | no | lender or borrower | ERC-20 | simple, accrues per second | same as Fixed | same as Fixed |
-| Uniswap V3 Individual | no | **borrower only** | one specific Uniswap V3 LP NFT | per second | `duration` elapsed or debt ≥ LP value × LLTV | same as Fixed, valued on the LP |
-| Uniswap V3 Set | no | **lender only** | any LP NFT whose pair is in the allowlists | per second | same as Individual | same as Individual |
+| Stable | no | lender or borrower | ERC-20 | simple, in whole-bps steps | same as Fixed | same as Fixed |
+| Uniswap V3 Individual | no | **borrower only** | one specific Uniswap V3 LP NFT | whole-bps steps | `duration` elapsed or debt ≥ LP value × LLTV | same as Fixed, valued on the LP |
+| Uniswap V3 Set | no | **lender only** | any LP NFT whose pair is in the allowlists | whole-bps steps | same as Individual | same as Individual |
 
 ## Installments (`PWNInstallmentsProduct`, name "PWN Installments Product", version "1.5")
 
@@ -44,7 +44,7 @@ struct Proposal {
 struct AcceptorValues { uint256 creditAmount; }
 ```
 
-**Interest:** `principal × apr × (now − lastUpdate) / (365 days × 10^4)`. Unpaid interest rolls into `pastAccruedInterest` on each repayment, and repayments pay interest first, then principal.
+**Interest:** `principal × floor(apr × (now − lastUpdate) / 365 days) / 10^4`. The inner division rounds down, so interest grows in steps of one basis point of principal, every `365 days / apr` seconds (8.76 hours at 10% APR). A loan repaid within the first step pays nothing, and each repayment resets `lastUpdate`, which drops the unfinished step. Unpaid interest rolls into `pastAccruedInterest` on each repayment, and repayments pay interest first, then principal. Stable and both Uniswap V3 products use the same formula.
 
 **Default (the important part):** at acceptance the product stores
 `debtLimitTangent = creditAmount × 1e8 / (duration − postponement)` and `defaultTimestamp = start + duration`.
@@ -54,7 +54,7 @@ The limit starts at `principal × duration / (duration − postponement)`, falls
 
 Read `getDefaultDebtLimit(loanContract, loanId, timestamp)` (`0` = now) to plan payments. For example, to stay safe until time `T`, keep `debt(T) ≤ getDefaultDebtLimit(loan, id, T)`.
 
-Example: 1000 USDC, 30-day duration, 7-day postponement. The limit starts at 1304 USDC and reaches 1000 at day 7, 869 at day 10 and 0 at day 30. A borrower who hasn't repaid anything by day 10 is in default.
+Example: 1000 USDC, 30-day duration, 7-day postponement. The limit starts at 1304 USDC and reaches 1000 at day 7, 869 at day 10 and 0 at day 30. At 10% APR, a borrower who has repaid nothing defaults just before day 7, as soon as the debt (principal plus about 1.9 USDC of interest) is above the limit. The postponement only delays principal payments: the interest must be paid before it ends.
 
 **Liquidation:** only the LOAN token holder can call `PWNLoan.liquidate(id, "")`. It receives **all** of the collateral, with no surplus returned to the borrower, and `liquidationAmount` is 0. The `PWNCrowdsourceLenderVault` does this automatically on withdraw or redeem.
 
@@ -79,7 +79,7 @@ struct AcceptorValues { uint256 creditAmount; uint256 loanToValue; }
 
 - If the proposer is the lender, the borrower picks any `loanToValue ≤ acceptableLoanToValue`: a lower LTV means more collateral. If the proposer is the borrower, the lender must pass `loanToValue == acceptableLoanToValue`.
 - **Fixed interest:** while no repayment has happened (`lastUpdateTimestamp == loanStart`), the interest owed is `principal × apr × duration / (365 days × 10^4)`, the full term, immediately. After any repayment, no new interest accrues beyond what's carried in `pastAccruedInterest`.
-- **Stable interest:** accrues per second, like Installments.
+- **Stable interest:** the same whole-bps-step formula as Installments.
 - **Default:** `now ≥ defaultTimestamp`, **or** `collateralAmount ≤ getCollateralAmount(credit, debt, collateral, feeds, LLTV)`, i.e. the debt has reached the LLTV of the collateral value. If the oracle call reverts (e.g. a stale feed), `PWNLoan` treats the loan as **not** defaulted.
 - **Liquidation (anyone):** the liquidator must have approved the credit token **to the product contract**, not `PWNLoan`. It pays `debt` (forwarded to the lender) and, if `collateralValue × LLTV > debt`, the difference to the borrower. In return it receives the collateral.
 
@@ -124,4 +124,4 @@ The vault pools one credit asset from many depositors (idle funds go to Aave whe
 2. **RUNNING:** one borrower accepted the offer. No deposits. Withdrawals claim repayments as they arrive.
 3. **ENDING:** the loan was repaid or defaulted. `redeem` returns credit plus, after a default, a pro-rata share of the collateral (it liquidates automatically).
 
-Mainnet `crowdsourceLenderVault` (`0x77A63952572Dd0EAa7Fd21a3fDeaa80b4071A5e8`) is one specific USDC vault instance. Inspect `asset()`, `loanId()` and `totalAssets()` before depositing. Its proposal terms are in the `ProposalAcceptable` event emitted at its deployment, with the proposer being the vault address.
+Mainnet `crowdsourceLenderVault` (`0x77A63952572Dd0EAa7Fd21a3fDeaa80b4071A5e8`) is one specific USDC vault instance. Inspect `asset()`, `loanId()` and `totalAssets()` before depositing. Its proposal terms are in the `ProposalAcceptable` event emitted at its deployment, with the proposer being the vault address. The offer's `proposerSpecHash` commits to the vault as both create and repayment hook, so an acceptor must pass that lender spec: `scan` adds it to the document as `.proposerSpec`. Because the vault is its own repayment hook, repayments go to it directly and nobody calls `claim`.

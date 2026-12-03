@@ -18,7 +18,7 @@ This skill documents protocol **v1.5**, the code in this repository. The older v
 | `PWNLOAN` token (ERC-721) | Minted to the lender at creation. Whoever holds it owns the lender side: they claim repayments and liquidate. It is transferable. |
 | `PWNRevokedNonce` | Nonce bookkeeping. A proposal with `availableCreditLimit == 0` is single-use (its nonce is revoked on accept). |
 | `PWNUtilizedCredit` | Running total for multi-use proposals (`availableCreditLimit > 0`), keyed by `(proposer, utilizedCreditId)`. |
-| Hooks | Optional lender and borrower callbacks at creation and repayment (Aave, Compound or ERC-4626 sourcing, refinancing). **None are deployed yet.** |
+| Hooks | Optional lender and borrower callbacks at creation and repayment (Aave, Compound or ERC-4626 sourcing, refinancing). **No standalone hook contract is deployed yet.** The `PWNCrowdsourceLenderVault` is its own lender hook for the offer it publishes. |
 
 Loan status (`getLOANStatus`): `0` DEAD (doesn't exist or fully settled), `2` RUNNING, `3` REPAID (principal is 0 but there's an unclaimed repayment), `4` DEFAULTED (the product's `isDefaulted` returned true).
 
@@ -48,15 +48,17 @@ Only the **Installments** product is deployed. Fixed, Stable and Uniswap V3 exis
 
 ## Tooling
 
-`scripts/pwn.sh` needs `cast` (Foundry) and `jq ≥ 1.7`.
+`scripts/pwn.sh` needs `cast` (Foundry), `jq ≥ 1.7` and bash. Amounts stay decimal strings, and the script does its own exact integer arithmetic on them.
 
 ```bash
 export ETH_RPC_URL=https://...                      # mainnet or sepolia RPC
-export PWN_SIGNER="--account agent"                 # or "--private-key 0x..", "--ledger", ...
+export PWN_SIGNER="--account agent"                 # a cast keystore; or "--ledger", ...
 scripts/pwn.sh help
 ```
 
-A proposal is passed around as one JSON **document**: `{product, proposer, hash, proposal: {...}}`. `build`, `propose`, `sign` and `scan` emit documents, and `check` and `accept` consume them (from a file or `-` for stdin). Write big numbers as **strings**.
+Avoid `PWN_SIGNER="--private-key 0x.."` outside throwaway fork keys: the key ends up on the `cast` command line, where other local users can read it from the process list.
+
+A proposal is passed around as one JSON **document**: `{product, proposer, hash, proposal: {...}, proposerSpec?, signature?}`. `build`, `propose`, `sign` and `scan` emit documents, and `check` and `accept` consume them (from a file or `-` for stdin). Write big numbers as **strings**.
 
 ## Workflow: lend (publish an on-chain offer)
 
@@ -90,7 +92,7 @@ scripts/pwn.sh propose offer.json > made.json
 scripts/pwn.sh approve 0xA0b8...eB48 10000000000   # the offer is only fillable while you hold balance + allowance
 ```
 
-This example offers up to 10,000 USDC against WETH at 50% LTV and 10% APR over 30 days, with no required paydown for the first 7 days. Each acceptance must be at least 100 USDC. The offer can be filled many times until 10k is used, because `availableCreditLimit > 0`.
+This example offers up to 10,000 USDC against WETH at 50% LTV and 10% APR over 30 days, with a 7-day postponement. The postponement is not a grace period: the default limit falls to the principal on day 7, so the borrower must have paid at least the accrued interest by then (see [references/products.md](references/products.md)). Each acceptance must be at least 100 USDC. The offer can be filled many times until 10k is used, because `availableCreditLimit > 0`.
 
 Funds stay in your wallet until someone accepts. An acceptance fails if your balance or allowance is short at that moment. When you're done, retract the offer:
 
@@ -114,7 +116,7 @@ scripts/pwn.sh accept made.json --credit-amount 1000000000 --approve   # → {"t
 
 Prefer a recent `--from-block`, because public RPCs cap log ranges and are slow. `check` must report `acceptableNow: true`. If `quote.error` is set, the oracle path failed. The usual cause is a stale feed (older than 1 day) or a wrong feed path.
 
-As an acceptor, `--approve` approves either the collateral quote plus 1% (when you're the borrower) or exactly the principal (when you're the lender). Off-chain proposals carry `.signature` in the document, or pass `--signature 0x…`.
+As an acceptor, `--approve` adds either the collateral quote plus 1% (when you're the borrower) or the principal (when you're the lender) to your current allowance. It never lowers an allowance that your own open proposals rely on. `approve` sets the allowance to exactly the given amount. Off-chain proposals carry `.signature` in the document, or pass `--signature 0x…`.
 
 ## Workflow: manage a loan
 
@@ -127,18 +129,19 @@ scripts/pwn.sh liquidate <id>                 # only when status == 4 (DEFAULTED
 ```
 
 - **Anyone can repay.** Collateral returns to the borrower once the principal reaches 0.
-- **Lenders must claim.** No lender repayment hook is deployed, so every repayment lands in the vault as `unclaimedRepayment` until the LOAN holder calls `claim`. A loan only becomes DEAD after full repayment *and* the claim.
+- **Lenders usually have to claim.** Unless the lender's spec has a repayment hook, every repayment lands in `PWNLoan` as `unclaimedRepayment` until the LOAN holder calls `claim`. No standalone repayment hook is deployed, so this applies to every ordinary lender. The crowdsource vault is the exception: it is its own repayment hook, so repayments on its loans go straight to the vault. A loan only becomes DEAD after full repayment *and* the claim (or the hook).
 - **Installments borrowers must amortize.** The loan defaults as soon as debt exceeds a linearly falling limit, not just at maturity. Watch `productData.currentDebtLimit` vs `debt` from `loan <id>`, and repay before the limit crosses the debt. See [references/products.md](references/products.md).
 - **An installments default hands all of the collateral to the LOAN holder**, with no surplus returned to the borrower. Only the LOAN holder can liquidate it.
 
 ## Key gotchas
 
 - `PWNLoan.create` reverts with `AcceptorIsProposer` if you accept your own proposal. Use a different wallet even on a fork.
-- `proposerSpecHash` must equal the hash of the proposer's `LenderSpec`/`BorrowerSpec` provided at acceptance. It is `0x0` for empty specs, which is what the script uses. Don't set it unless you also hand acceptors the exact spec (hooks).
+- `proposerSpecHash` must equal the hash of the proposer's `LenderSpec`/`BorrowerSpec` provided at acceptance. It is `0x0` for empty specs. For any other spec, the document needs `.proposerSpec` (`{createHook, createHookData, repaymentHook, repaymentHookData}` for a lender, `{createHook, createHookData}` for a borrower). `scan` fills it in for hooks that point at the proposer itself, which is what the crowdsource vault uses. `check` reports `proposerSpec.ok`, and `accept` refuses to send when it doesn't match. Don't set `proposerSpecHash` on your own proposals unless you also hand acceptors the exact spec.
 - `availableCreditLimit == 0` means single use. With `> 0`, the nonce is *not* consumed and `utilizedCreditId` caps total fills; proposals sharing an id share the cap. Revoke multi-use proposals explicitly when done.
 - Proposals must use the proposer's **current** nonce space. `revokeNonceSpace()` kills every outstanding proposal at once.
 - `feedInvertFlags.length` must be `feedIntermediaryDenominations.length + 1`. The path runs credit → [intermediaries] → collateral. WETH is priced through the ETH feed, so use `0xEeee…EEeE` for ETH, `0x…0348` for USD and `0xbBbB…BBbB` for BTC as intermediaries. Feeds older than 1 day revert with `ChainlinkFeedPriceTooOld`, which blocks acceptance and, for Fixed/Stable, liquidation checks.
 - Time-warping a fork more than 1 day makes every feed stale. Do all acceptances before warping.
+- **Interest accrues in whole basis-point steps** (Installments, Stable, Uniswap V3): `principal × floor(apr × elapsed / 365 days) / 10^4`. At 10% APR a step is 8.76 hours, so a loan repaid within that time pays no interest, and every repayment drops the unfinished step. Lenders should expect slightly less than the nominal APR, and more of a shortfall when borrowers repay often.
 - Fee-on-transfer or rebasing tokens fail vault balance checks. Use standard ERC-20s.
 - Revert decoding: `cast decode-error <data>` usually works. Otherwise look up the selector in [references/errors.md](references/errors.md).
 
