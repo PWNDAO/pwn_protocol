@@ -2,7 +2,7 @@
 
 ## `PWNDAO/pwn-sdks` (TypeScript)
 
-This section was reviewed at commit `eb3a0a3` (2025-07-13). The repo calls itself "Beta". npm `latest` for every package is `0.0.2-rc.15`, published 2025-05-26.
+This section was reviewed at commit `eb3a0a3` (2025-07-13), matching the npm release `0.0.2-rc.15` of every package. The repo calls itself "Beta". Check `npm view @pwndao/v1-core version`; if a newer release exists, re-check the gaps listed below.
 
 | npm package | Purpose |
 |---|---|
@@ -54,7 +54,7 @@ The SDK's off-chain payload to the backend, and its strategy (`thesis`) flow, fo
 
 ## PWN backend API
 
-The PWN app and the SDK use `https://api.pwn.xyz`. It is unauthenticated for reads and **not a documented public API**. On 2026-12-03 it returned HTTP 522 (origin unreachable). Treat it as optional and verify everything it returns on-chain.
+The PWN app and the SDK use `https://api.pwn.xyz`. It is unauthenticated for reads and **not a documented public API**. It can be unavailable, so treat it as optional and verify everything it returns on-chain.
 
 | Method | Path | Use |
 |---|---|---|
@@ -83,5 +83,5 @@ The PWN app and the SDK use `https://api.pwn.xyz`. It is unauthenticated for rea
 | "Max 2 intermediary denominations" (code comment) | `MAX_INTERMEDIARY_DENOMINATIONS = 4` |
 | `durationOrDate >= block.timestamp` | strictly `>` |
 | Chains list includes Cronos | The v1.3 README lists 14 chains without Cronos (chain 25 has a partial deployment and no Chainlink) |
-| FAQ: "no fees" | `PWNConfig.fee()` is live and governable (max 10%). It was 0 on mainnet on 2026-12-03. Always read it. |
+| FAQ: "no fees" | `PWNConfig.fee()` is live and governable (max 10%). Always read it. |
 | Pool hooks: Compound V3 and Aave V3 (dev docs), plus Morpho and Euler (user docs) | Adapters: Aave, Compound and ERC-4626 in `PWNDAO/pwn_contracts_periphery`. Check `config.getPoolAdapter(pool)` per chain. |

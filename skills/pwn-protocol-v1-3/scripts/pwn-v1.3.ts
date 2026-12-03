@@ -1,6 +1,6 @@
 // PWN protocol v1.3 helpers for viem (TypeScript, no other dependencies).
 // Self-contained: copy into a project that has `viem@2` installed.
-// Every helper mirrors the Solidity in PWNDAO/pwn_contracts (branch master, VERSION "1.3").
+// Every helper mirrors the Solidity in PWNDAO/pwn_protocol (branch master, VERSION "1.3").
 import {
   type Address,
   type Hex,

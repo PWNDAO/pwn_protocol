@@ -150,7 +150,7 @@ Call `createLOAN` with `callerSpec.refinancingLoanId = oldId`.
 
 A lender can keep their credit earning yield and have it withdrawn only when a loan is created. Requirements:
 
-1. A pool adapter must be registered: `config.getPoolAdapter(pool) != 0`, otherwise `InvalidSourceOfFunds`. On Ethereum mainnet (checked 2026-12-03):
+1. A pool adapter must be registered: `config.getPoolAdapter(pool) != 0`, otherwise `InvalidSourceOfFunds`. On Ethereum mainnet, when last verified:
    - Aave V3 Pool `0x87870Bca3F3fD6335C3F4ce8392D69350B4fA4E2` uses adapter `0xFedadA9277D81B44b63362492bB6EFe4B18E8FA7`;
    - Compound V3 cUSDCv3 `0xc3d688B66703497DAA19211EEdff47f25384cdc3` and cWETHv3 `0xA17581A9E3356d9A858b789D68B4d866e593aE94` use adapter `0x037eC401a14b6cF24E7f69e51D29047f5d3b1592`.
    - Check other pools and chains on-chain.

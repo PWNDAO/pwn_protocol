@@ -14,7 +14,7 @@ if collDec < credDec: collateral /= 10^(credDec - collDec)
 
 - Decimals come from `decimals()`; a token without it counts as 0 decimals.
 - WETH is replaced by `ETH` (`0xEeee…EEeE`) when looking up feeds. Each deployment hard-codes its chain's WETH.
-- Example (mainnet fork, 2026-12-03): 1,000 USDC credit at 70% LTV required 0.8916 WETH via the USD path and 0.8875 WETH via the direct USDC/ETH feed. **The path you choose changes the result.**
+- **The path you choose changes the result.** For example, USDC → WETH via the direct USDC/ETH feed and via USD return different collateral amounts, because the feeds update independently. Quote each candidate path with `getCollateralAmount` before choosing.
 
 ## Feed path
 
@@ -32,9 +32,9 @@ Denomination pseudo-addresses:
 | USD | `0x0000000000000000000000000000000000000348` |
 | EUR | `0x00000000000000000000000000000000000003d2` |
 
-The EUR address comes from the SDK. Mainnet's registry had no EUR/USD feed on 2026-12-03.
+The EUR address comes from the SDK. Mainnet's registry had no EUR/USD feed when last verified.
 
-Common paths. Each one quoted successfully on mainnet on 2026-12-03; verify feeds on other chains:
+Common paths. Each one quoted successfully on mainnet when last verified; confirm the feeds before use, especially on other chains:
 
 | Credit → Collateral | intermediaries | invert flags | feeds read |
 |---|---|---|---|
@@ -51,7 +51,7 @@ Pricing uses **PWN's own** Chainlink-style registry, `chainlinkFeedRegistry` in 
 - Only pairs the PWN DAO registered work.
 - Check a pair with `cast call <registry> "getFeed(address,address)(address)" <base> <quote>`. It reverts with "Feed not found" if the pair is missing.
 
-Mainnet pairs confirmed present on 2026-12-03. APE/ETH, for example, was **not** registered, even though Chainlink publishes it:
+Mainnet pairs present when last verified. APE/ETH, for example, was **not** registered, even though Chainlink publishes it:
 
 | Pair | Feed |
 |---|---|

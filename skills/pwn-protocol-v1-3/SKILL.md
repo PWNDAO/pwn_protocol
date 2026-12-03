@@ -16,7 +16,9 @@ PWN is peer-to-peer lending with fixed terms. There are no pools, no interest-ra
   - mints an ERC-721 **LOAN token** to the lender.
 - The borrower repays the full debt before `defaultTimestamp` and gets the collateral back. Otherwise the LOAN holder claims the collateral.
 
-This skill covers **v1.3**, which is the `master` branch of `PWNDAO/pwn_contracts`. Check that `PWNSimpleLoan.VERSION()` returns `"1.3"`.
+This skill covers **v1.3**, which is the `master` branch of `PWNDAO/pwn_protocol`.
+
+**Last verified:** 2026-12-03, against `master` at `4f6c851`, by running `scripts/rehearsal.ts` on an Ethereum mainnet fork and reading mainnet state. The feeds and pool adapters that the references list "when last verified" are a snapshot from that check: confirm them on-chain before relying on them. To refresh the skill, rerun the rehearsal and update this line. Check that `PWNSimpleLoan.VERSION()` returns `"1.3"`.
 
 The public docs (dev-docs.pwn.xyz) mix in v1.2 material (permits) and v1.4 material (`acceptorController`). Where they disagree with this skill or the Solidity source, the source wins. See [references/sdk-api-docs.md](references/sdk-api-docs.md#docs-vs-v13).
 
@@ -40,7 +42,7 @@ The public docs (dev-docs.pwn.xyz) mix in v1.2 material (permits) and v1.4 mater
 - Ethereum 1, Optimism 10, BSC 56, Gnosis 100, Polygon 137, Sonic 146, Base 8453, Arbitrum 42161, Celo 42220, Linea 59144 and Sepolia 11155111 have the full set.
 - Unichain 130, World Chain 480 and Ink 57073 have **no Elastic Chainlink proposal**.
 - `deployments.json` also lists Cronos 25, with core contracts only and outside the README's chain list. Verify on-chain before using it.
-- On-chain, mainnet `config.fee()` was `0` on 2026-12-03. Always read it: the fee is deducted from the credit the borrower receives, but the borrower still owes the full principal.
+- The protocol fee (`config.fee()`, in bps, max 10%) is governable. Always read it: the fee is deducted from the credit the borrower receives, but the borrower still owes the full principal.
 
 ## Units (the most common source of bugs)
 
