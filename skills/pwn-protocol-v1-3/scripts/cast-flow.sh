@@ -4,7 +4,7 @@
 #   anvil --fork-url <ethereum RPC> &   RPC=http://127.0.0.1:8545 scripts/cast-flow.sh
 # Fresh keys and anvil_set* cheats are fork-only. On a real chain use --account/--ledger, never raw keys.
 set -euo pipefail
-TYPED=$(mktemp)
+TYPED=$(mktemp); trap 'rm -f "$TYPED"' EXIT
 R=${RPC:-http://127.0.0.1:8545}
 SP=0xe624E7D33baC728bE2bdB606Da0018B6E05A84D9      # PWNSimpleLoanSimpleProposal
 LOAN=0x719A69d0dc67bd3Aa7648D4694081B3c87952797    # PWNSimpleLoan (also the vault)
@@ -38,7 +38,8 @@ cat > $TYPED <<EOF
 EOF
 SIG=$(cast wallet sign --private-key $LK --data --from-file $TYPED)
 SIG_RAW=$(cast wallet sign --private-key $LK --no-hash $HASH)
-echo "typed-data signature == raw digest signature: $([ "$SIG" = "$SIG_RAW" ] && echo yes || echo NO)"
+[ "$SIG" = "$SIG_RAW" ] || { echo "typed-data signature != raw digest signature" >&2; exit 1; }
+echo "typed-data signature == raw digest signature"
 cast send $USDC "approve(address,uint256)" $LOAN 500000000 --private-key $LK --rpc-url $R >/dev/null
 
 # --- borrower accepts -----------------------------------------------------------------------

@@ -3,7 +3,9 @@
 //   npm i viem@2 && node scripts/rehearsal.ts  # Node >= 22.18 runs .ts directly; needs "type": "module"
 // Covers: Elastic Chainlink offer (off-chain sig) -> accept -> accrue -> repay (auto-claim);
 // Simple request (on-chain makeProposal) -> accept -> LOAN transfer -> extension -> repay -> claim;
-// multiproposal (one sig, shared nonce); List proposal merkle proof; Elastic request; Dutch auction; default -> claim.
+// multiproposal (one sig, shared nonce); List proposal merkle proof; Elastic request; Dutch auction; default -> claim;
+// expected reverts (zero lender spec hash, Expired, AcceptorIsProposer); refinance by a new lender with callerSpec.revokeNonce;
+// refinance where the new lender already holds the LOAN (original lender: net only; not original: full amount + claimLOAN).
 import {
   createPublicClient, createTestClient, createWalletClient, http, parseAbi, parseUnits, maxUint256,
   parseEventLogs, zeroHash, zeroAddress, type Address, type Hex,
@@ -13,7 +15,7 @@ import { privateKeyToAccount, generatePrivateKey } from 'viem/accounts'
 import {
   PWN, DENOMINATION, Category, proposalContract, proposalTypedData, proposalHash, encodeProposalData,
   proposalAbi, simpleLoanAbi, revokedNonceAbi, utilizedCreditAbi, lenderSpecHash, extensionTypedData,
-  merkleTree, collateralIdLeaf, multiproposalTypedData, baseDefaults, randomNonce,
+  merkleTree, collateralIdLeaf, multiproposalTypedData, baseDefaults, randomNonce, configAbi,
 } from './pwn-v1.3.ts'
 
 const RPC = process.env.RPC ?? 'http://127.0.0.1:8545'
@@ -255,6 +257,77 @@ async function main() {
   const lw = await bal(WETH, lender.address)
   await send(L, { address: PWN.simpleLoan, abi: simpleLoanAbi, functionName: 'claimLOAN', args: [idDef] })
   ok((await bal(WETH, lender.address)) - lw === parseUnits('0.5', 18), 'lender claimed collateral of defaulted loan')
+
+  /* Helpers for sections 9-11: Simple offers of 1 WETH collateral with a fixed 5 USDC interest (debt stays constant) */
+  const simpleOffer = async (from: Address, o: Record<string, unknown> = {}) => ({
+    ...baseDefaults(from, await nonceSpace(from)),
+    collateralCategory: Category.ERC20, collateralAddress: WETH, collateralId: 0n, collateralAmount: parseUnits('1', 18),
+    creditAddress: USDC, creditAmount: parseUnits('500', 6), fixedInterestAmount: parseUnits('5', 6),
+    accruingInterestAPR: 0, durationOrDate: 14 * 86400, expiration: (await now()) + 86400,
+    proposerSpecHash: lenderSpecHash(from), isOffer: true, ...o,
+  })
+  const signSimple = (w: ReturnType<typeof wallet>, p: any) => w.signTypedData(proposalTypedData('simple', chainId, p) as any)
+  const acceptSimple = (p: any, signature: Hex, caller: typeof noCaller = noCaller) => ({
+    address: PWN.simpleLoan, abi: simpleLoanAbi, functionName: 'createLOAN',
+    args: [{ proposalContract: PWN.simpleProposal, proposalData: encodeProposalData('simple', p), proposalInclusionProof: [], signature },
+      { sourceOfFunds: p.proposer }, caller, '0x'],
+  })
+  const revertOf = (w: ReturnType<typeof wallet>, req: any) => pub.simulateContract({ ...req, account: w.account })
+    .then(() => 'passed', (e: any) => (e.cause?.data?.errorName ?? e.shortMessage) as string)
+  const fee = BigInt(await pub.readContract({ address: PWN.config, abi: configAbi, functionName: 'fee' }))
+  const feeOf = (amount: bigint) => amount * fee / 10_000n // mulDiv(amount, fee, 1e4), rounds down
+  await setUsdc(third.address, parseUnits('100000', 6))
+  await send(T, { address: USDC, abi: erc20, functionName: 'approve', args: [PWN.simpleLoan, maxUint256] })
+
+  /* 9. Reverts an agent should expect */
+  console.log('9. expected reverts')
+  const zeroSpec = await simpleOffer(lender.address, { proposerSpecHash: zeroHash })
+  ok(await revertOf(B, acceptSimple(zeroSpec, await signSimple(L, zeroSpec))) === 'InvalidLenderSpecHash', 'offer with zero proposerSpecHash: InvalidLenderSpecHash')
+  const expired = await simpleOffer(lender.address, { expiration: (await now()) - 1 })
+  ok(await revertOf(B, acceptSimple(expired, await signSimple(L, expired))) === 'Expired', 'expired offer: Expired')
+  const own = await simpleOffer(lender.address)
+  ok(await revertOf(L, acceptSimple(own, await signSimple(L, own))) === 'AcceptorIsProposer', 'lender accepting own offer: AcceptorIsProposer')
+
+  /* 10. Refinance by a new lender; borrower also revokes one of its own nonces via callerSpec */
+  console.log('10. refinance by a new lender (+ callerSpec.revokeNonce)')
+  const debt = parseUnits('505', 6)
+  const oA = await simpleOffer(lender.address)
+  const idA = loanIdFrom(await send(B, acceptSimple(oA, await signSimple(L, oA))))
+  const newCredit = parseUnits('800', 6)
+  const oA2 = await simpleOffer(third.address, { creditAmount: newCredit, refinancingLoanId: idA }) // names the loan it refinances
+  const bNs = await nonceSpace(borrower.address)
+  const bNonce = randomNonce()
+  const [lA, bA, wA] = [await bal(USDC, lender.address), await bal(USDC, borrower.address), await bal(WETH, borrower.address)]
+  await send(B, acceptSimple(oA2, await signSimple(T, oA2), { refinancingLoanId: idA, revokeNonce: true, nonce: bNonce }))
+  ok((await bal(USDC, lender.address)) - lA === debt, 'original lender (LOAN holder) auto-paid the old debt')
+  ok((await bal(USDC, borrower.address)) - bA === newCredit - feeOf(newCredit) - debt, 'surplus (credit - fee - old debt) went to the borrower')
+  ok((await bal(WETH, borrower.address)) === wA, 'collateral stayed in the vault')
+  ok((await getLoan(idA))[0] === 0, 'old loan deleted (status 0)')
+  ok(!(await pub.readContract({ address: PWN.revokedNonce, abi: revokedNonceAbi, functionName: 'isNonceUsable', args: [borrower.address, bNs, bNonce] })), 'callerSpec.revokeNonce revoked the borrower nonce')
+
+  /* 11. Refinance where the new lender already holds the LOAN */
+  console.log('11. refinance by the current LOAN holder')
+  // 11a: holder is the ORIGINAL lender with the same sourceOfFunds: only fee + surplus leave the lender.
+  const oB = await simpleOffer(lender.address)
+  const idB = loanIdFrom(await send(B, acceptSimple(oB, await signSimple(L, oB))))
+  const oB2 = await simpleOffer(lender.address, { creditAmount: newCredit }) // offer with refinancingLoanId 0 may refinance any loan
+  const lB = await bal(USDC, lender.address)
+  const rB2 = await send(B, acceptSimple(oB2, await signSimple(L, oB2), { ...noCaller, refinancingLoanId: idB }))
+  const idB2 = loanIdFrom(rB2)
+  ok(lB - (await bal(USDC, lender.address)) === newCredit - debt, 'original lender paid only credit - old debt (fee + surplus)')
+  ok((await getLoan(idB))[0] === 0, 'old loan deleted (status 0)')
+  // 11b: holder is NOT the original lender: the full credit amount moves and the old loan must be claimed.
+  await send(L, { address: PWN.loanToken, abi: loanTokenAbi, functionName: 'transferFrom', args: [lender.address, third.address, idB2] })
+  const debtB2 = newCredit + parseUnits('5', 6)
+  const bigCredit = parseUnits('1000', 6)
+  const oB3 = await simpleOffer(third.address, { creditAmount: bigCredit, refinancingLoanId: idB2 })
+  const tB = await bal(USDC, third.address)
+  await send(B, acceptSimple(oB3, await signSimple(T, oB3), { ...noCaller, refinancingLoanId: idB2 }))
+  ok(tB - (await bal(USDC, third.address)) === bigCredit, 'holder that is not the original lender paid the full credit amount')
+  ok((await getLoan(idB2))[0] === 3, 'old loan waits in status 3 (LoanNotAutoclaimable caught)')
+  const tB2 = await bal(USDC, third.address)
+  await send(T, { address: PWN.simpleLoan, abi: simpleLoanAbi, functionName: 'claimLOAN', args: [idB2] })
+  ok((await bal(USDC, third.address)) - tB2 === debtB2, 'holder claimed the old debt with claimLOAN')
 
   console.log('ALL OK')
 }

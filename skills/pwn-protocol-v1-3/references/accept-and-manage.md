@@ -1,6 +1,6 @@
 # Accepting proposals and managing loans
 
-The snippets use viem together with `scripts/pwn-v1.3.ts`. `pub` is a `PublicClient` and `wallet` is a `WalletClient`. Every pattern here runs end to end in `scripts/rehearsal.ts`, so look there for complete, asserted code.
+The snippets use viem together with `scripts/pwn-v1.3.ts`. `pub` is a `PublicClient` and `wallet` is a `WalletClient`. Accepting every proposal type, repay, claim, extend, refinance and `callerSpec.revokeNonce` run end to end in `scripts/rehearsal.ts`, so look there for complete, asserted code. The standalone revoke calls in [Cancel or revoke](#cancel-or-revoke) are not rehearsed.
 
 ```ts
 import { PWN, proposalContract, proposalHash, encodeProposalData, proposalAbi, simpleLoanAbi,
@@ -159,6 +159,8 @@ The new offer needs:
 - `isOffer = true` when its `refinancingLoanId` is 0.
 
 The surplus is sent to the borrower. A shortage is pulled from the borrower, who must approve the credit token. The old lender is paid off (auto-claim or claim).
+
+The new lender approves the full `credit` amount, unless it is the current LOAN holder, the original lender and uses the same `sourceOfFunds`. A LOAN holder that is not the original lender pays the full amount and then calls `claimLOAN(oldId)`. See [protocol.md](protocol.md#refinancing).
 
 **Lender** offering to refinance a specific loan: publish a Simple offer with `refinancingLoanId = id`. Alternatively, the borrower publishes a request with `refinancingLoanId = id`, and the lender accepts it with `callerSpec.refinancingLoanId = id`.
 

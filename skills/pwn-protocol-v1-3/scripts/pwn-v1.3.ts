@@ -19,7 +19,7 @@ import {
 /*  Addresses                                                          */
 /* ------------------------------------------------------------------ */
 
-// Same address on every chain PWN v1.3 is deployed to (see assets/deployments.json).
+// Same address on every chain in V1_3_CHAINS (see assets/deployments.json).
 export const PWN = {
   hub: '0x37807A2F031b3B44081F4b21500E5D70EbaDAdd5',
   config: '0xd52a2898d61636bB3eEF0d145f05352FF543bdCC',
@@ -34,8 +34,13 @@ export const PWN = {
   dutchAuctionProposal: '0x1b1394F436cAeaE139131E9bca6f5d5A2A7e1369',
 } as const satisfies Record<string, Address>
 
+// Chains where the shared loan and proposal addresses above are deployed (from assets/deployments.json).
+// Cronos 25 is outside the README's chain list: verify on-chain before using it.
+// Unichain Sepolia 1301 has no loan or proposal contracts.
+export const V1_3_CHAINS: readonly number[] = [1, 10, 25, 56, 100, 130, 137, 146, 480, 8453, 42161, 42220, 57073, 59144, 11155111]
+
 // Elastic Chainlink proposal has per-chain constructor args, so per-chain addresses.
-// Chains missing here (Unichain 130, World Chain 480, Ink 57073) have no deployment.
+// Chains missing here (Cronos 25, Unichain 130, World Chain 480, Ink 57073) have no deployment.
 export const ELASTIC_CHAINLINK_PROPOSAL: Record<number, Address> = {
   1: '0xBA58E16BE93dAdcBB74a194bDfD9E5933b24016B',
   10: '0xC267A16836D475561b37e7166ABeB92d876C8A3c',
@@ -137,6 +142,7 @@ export const DOMAIN: Record<ProposalKind, { name: string; version: string }> = {
 }
 
 export function proposalContract(kind: ProposalKind, chainId: number): Address {
+  if (!V1_3_CHAINS.includes(chainId)) throw new Error(`PWN v1.3 loan and proposal contracts are not deployed on chain ${chainId}`)
   switch (kind) {
     case 'simple': return PWN.simpleProposal
     case 'list': return PWN.listProposal

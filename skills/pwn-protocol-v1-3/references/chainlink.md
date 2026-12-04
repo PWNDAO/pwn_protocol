@@ -18,7 +18,7 @@ if collDec < credDec: collateral /= 10^(credDec - collDec)
 
 ## Feed path
 
-- `feedIntermediaryDenominations` lists the hops between the credit asset and the collateral asset: `credit → d[0] → … → d[n-1] → collateral`. There are at most 4 hops (`IntermediaryDenominationsOutOfBounds`).
+- `feedIntermediaryDenominations` lists the hops between the credit asset and the collateral asset: `credit → d[0] → … → d[n-1] → collateral`. There are at most 4 intermediaries, so at most 5 feeds (`IntermediaryDenominationsOutOfBounds`).
 - `feedInvertFlags` has length `n + 1`, otherwise `ChainlinkInvalidInputLenghts`. For hop `i`, from `a` to `b`:
   - `false` reads the feed `getFeed(a, b)`, meaning "price of a in b";
   - `true` reads `getFeed(b, a)` and inverts it.

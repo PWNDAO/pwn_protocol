@@ -143,7 +143,9 @@ Call `createLOAN` with `callerSpec.refinancingLoanId = oldId`.
 - If `new > old`: the surplus goes to the borrower.
 - If `new < old`: the shortage is pulled from the **borrower**, who must approve the credit token.
 - The old LOAN holder is paid `old`: auto-claimed if they are the original lender, otherwise via `claimLOAN`.
-- If the new lender is the current LOAN holder, only the net amount moves.
+- **What the new lender must fund.** Let `common = min(new, old)`. Usually the new lender funds the whole `credit` (fee + `common` + surplus).
+  - The one exception: the new lender is the current LOAN holder, **and** the original lender, **and** uses the same `sourceOfFunds` as the old loan. Then `common` does not move, and only `fee + surplus` (`credit - old` when there is a surplus) leaves the lender.
+  - If the new lender holds the LOAN but is **not** the original lender, auto-claim fails (`LoanNotAutoclaimable`, caught). The full `common` is still pulled from the new lender, the old loan stays in status 3, and the holder must call `claimLOAN(oldId)` to get `old` back. Approving only the net amount makes `createLOAN` revert.
 - The collateral never leaves the vault.
 
 ## Pool-sourced lending (`LenderSpec.sourceOfFunds != lender`)
