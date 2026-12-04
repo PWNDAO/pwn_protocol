@@ -69,6 +69,16 @@ PWN is deployed on the following chains:
 - Linea (59144)
 - Sepolia (11155111)
 
+## AI agents
+
+The [`pwn-protocol-v1-3`](https://github.com/PWNDAO/agent-skills/tree/main/skills/pwn-protocol-v1-3) agent skill teaches AI coding agents (Claude Code, Codex, Cursor, GitHub Copilot and others) to work with the deployed v1.3 contracts: create, sign and accept loan proposals; repay, claim, extend, refinance or revoke loans; and decode reverts. Install it with:
+
+```sh
+npx skills add PWNDAO/agent-skills
+```
+
+In Claude Code, you can also run `/plugin marketplace add PWNDAO/agent-skills` and then `/plugin install pwn-protocol-v1-3@pwn-agent-skills`. See [PWNDAO/agent-skills](https://github.com/PWNDAO/agent-skills) for details.
+
 ## Contributing
 
 We welcome contributions from the community. If you're a developer interested in contributing to PWN, please see our developer docs for more information.
