@@ -71,7 +71,7 @@ PWN is deployed on the following chains:
 
 ## AI agents
 
-The [`pwn-protocol-v1-3`](https://github.com/PWNDAO/agent-skills/tree/main/skills/pwn-protocol-v1-3) agent skill teaches AI coding agents (Claude Code, Codex, Cursor, GitHub Copilot and others) to work with the deployed v1.3 contracts: create, sign and accept loan proposals; repay, claim, extend, refinance or revoke loans; and decode reverts. Install it with:
+The [`pwn-protocol-v1-3`](https://github.com/PWNDAO/agent-skills/tree/main/skills/pwn-protocol-v1-3) agent skill teaches AI coding agents (Claude Code, Codex, Cursor, GitHub Copilot and others) to work with the deployed v1.3 contracts: create, sign and accept loan proposals; repay, claim, extend, refinance or revoke loans; and decode reverts. Its references also explain how v1.3 works: the loan lifecycle, each proposal type, the interest and fee maths, refinancing and every custom error. Install it with:
 
 ```sh
 npx skills add PWNDAO/agent-skills
