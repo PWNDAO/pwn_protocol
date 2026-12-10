@@ -43,7 +43,7 @@
         "loanToken": "0x4440C069272cC34b80C7B11bEE657D0349Ba9C23",
         "products": {
             "stable": "",
-            "installments": "0x68669e7ec29070e3dfa684cb4893282Cd4C9E608",
+            "installments": "0x366a95aDB86282d53c905F9b7d62746b02C4F679",
             "fixed": "",
             "uniswapV3Individual": "",
             "uniswapV3Set": ""
