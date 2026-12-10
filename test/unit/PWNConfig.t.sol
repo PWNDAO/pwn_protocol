@@ -3,7 +3,7 @@ pragma solidity 0.8.16;
 
 import { Test } from "forge-std/Test.sol";
 
-import { PWNConfig } from "pwn/config/PWNConfig.sol";
+import { PWNConfig } from "pwn/core/config/PWNConfig.sol";
 
 
 abstract contract PWNConfigTest is Test {
@@ -426,60 +426,6 @@ contract PWNConfig_RegisterStateFingerprintComputer_Test is PWNConfigTest {
         config.registerStateFingerprintComputer(asset, computer);
 
         assertEq(address(config.getStateFingerprintComputer(asset)), computer);
-    }
-
-}
-
-
-/*----------------------------------------------------------*|
-|*  # GET POOL ADAPTER                                      *|
-|*----------------------------------------------------------*/
-
-contract PWNConfig_GetPoolAdapter_Test is PWNConfigTest {
-
-    function setUp() override public {
-        super.setUp();
-
-        _initialize();
-    }
-
-
-    function testFuzz_shouldReturnStoredAdapter_whenIsRegistered(address pool, address adapter) external {
-        bytes32 poolSlot = keccak256(abi.encode(pool, POOL_ADAPTER_REGISTRY_SLOT));
-        vm.store(address(config), poolSlot, bytes32(uint256(uint160(adapter))));
-
-        assertEq(address(config.getPoolAdapter(pool)), adapter);
-    }
-
-}
-
-
-/*----------------------------------------------------------*|
-|*  # REGISTER POOL ADAPTER                                 *|
-|*----------------------------------------------------------*/
-
-contract PWNConfig_RegisterPoolAdapter_Test is PWNConfigTest {
-
-    function setUp() override public {
-        super.setUp();
-
-        _initialize();
-    }
-
-
-    function testFuzz_shouldFail_whenCallerIsNotOwner(address caller) external {
-        vm.assume(caller != owner);
-
-        vm.expectRevert("Ownable: caller is not the owner");
-        vm.prank(caller);
-        config.registerPoolAdapter(address(0), address(0));
-    }
-
-    function testFuzz_shouldStoreAdapter(address pool, address adapter) external {
-        vm.prank(owner);
-        config.registerPoolAdapter(pool, adapter);
-
-        assertEq(address(config.getPoolAdapter(pool)), adapter);
     }
 
 }

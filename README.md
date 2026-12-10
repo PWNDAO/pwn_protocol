@@ -71,13 +71,18 @@ PWN is deployed on the following chains:
 
 ## AI agents
 
-The [`pwn-protocol-v1-3`](https://github.com/PWNDAO/agent-skills/tree/main/skills/pwn-protocol-v1-3) agent skill teaches AI coding agents (Claude Code, Codex, Cursor, GitHub Copilot and others) to work with the deployed v1.3 contracts: create, sign and accept loan proposals; repay, claim, extend, refinance or revoke loans; and decode reverts. Its references also explain how v1.3 works: the loan lifecycle, each proposal type, the interest and fee maths, refinancing and every custom error. Install it with:
+Two agent skills from [PWNDAO/agent-skills](https://github.com/PWNDAO/agent-skills) teach AI coding agents (Claude Code, Codex, Cursor, GitHub Copilot and others) to work with PWN:
+
+- [`pwn-protocol-v1-5`](https://github.com/PWNDAO/agent-skills/tree/main/skills/pwn-protocol-v1-5), for the v1.5 contracts in this repo: build, publish, sign and accept Installments loan proposals; track the declining debt limit and the minimum repayment that keeps a loan safe; repay, claim, liquidate or revoke; deposit into and redeem crowdsource lender vaults; and decode reverts. Its references explain products, hooks, the Installments maths and every custom error.
+- [`pwn-protocol-v1-3`](https://github.com/PWNDAO/agent-skills/tree/main/skills/pwn-protocol-v1-3), for the v1.3 contracts (`PWNSimpleLoan` and its proposal types) from the [`v1.3` tag](https://github.com/PWNDAO/pwn_protocol/tree/v1.3).
+
+Install them with:
 
 ```sh
 npx skills add PWNDAO/agent-skills
 ```
 
-In Claude Code, you can also run `/plugin marketplace add PWNDAO/agent-skills` and then `/plugin install pwn-protocol-v1-3@pwn-agent-skills`. See [PWNDAO/agent-skills](https://github.com/PWNDAO/agent-skills) for details.
+In Claude Code, you can also run `/plugin marketplace add PWNDAO/agent-skills` and then `/plugin install pwn-protocol-v1-5@pwn-agent-skills`. See [PWNDAO/agent-skills](https://github.com/PWNDAO/agent-skills) for details.
 
 ## Contributing
 

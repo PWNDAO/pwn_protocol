@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 pragma solidity 0.8.16;
 
-import { stdJson } from "forge-std/StdJson.sol";
 import { Script, console2 } from "forge-std/Script.sol";
 
 import { ITransparentUpgradeableProxy } from "openzeppelin/proxy/transparent/TransparentUpgradeableProxy.sol";
@@ -15,18 +14,18 @@ import {
     IPWNDeployer,
     PWNHub,
     PWNHubTags,
-    PWNSimpleLoan,
-    PWNSimpleLoanDutchAuctionProposal,
-    PWNSimpleLoanElasticProposal,
-    PWNSimpleLoanElasticChainlinkProposal,
-    PWNSimpleLoanListProposal,
-    PWNSimpleLoanSimpleProposal,
+    PWNLoan,
     PWNLOAN,
     PWNRevokedNonce,
     PWNUtilizedCredit,
     MultiTokenCategoryRegistry,
-    IChainlinkFeedRegistryLike
+    IChainlinkFeedRegistryLike,
+    PWNStableProduct,
+    PWNInstallmentsProduct,
+    IAaveLike
 } from "pwn/Deployments.sol";
+
+import { PWNCrowdsourceLenderVault } from "pwn/periphery/crowdsource/PWNCrowdsourceLenderVault.sol";
 
 
 library PWNContractDeployerSalt {
@@ -35,26 +34,29 @@ library PWNContractDeployerSalt {
     bytes32 internal constant CONFIG = keccak256("PWNConfig");
     bytes32 internal constant CONFIG_PROXY = keccak256("PWNConfigProxy");
     bytes32 internal constant HUB = keccak256("PWNHub");
-    bytes32 internal constant LOAN = keccak256("PWNLOAN");
+    bytes32 internal constant LOAN_TOKEN = keccak256("PWNLOAN");
     bytes32 internal constant REVOKED_NONCE = keccak256("PWNRevokedNonce");
     bytes32 internal constant UTILIZED_CREDIT = keccak256("PWNUtilizedCredit");
     bytes32 internal constant CHAINLINK_FEED_REGISTRY = keccak256("PWNChainlinkFeedRegistry");
 
     // Loan types
-    bytes32 internal constant SIMPLE_LOAN = keccak256("PWNSimpleLoan");
+    bytes32 internal constant LOAN = keccak256("PWNLoan");
 
     // Proposal types
-    bytes32 internal constant SIMPLE_LOAN_SIMPLE_PROPOSAL = keccak256("PWNSimpleLoanSimpleProposal");
-    bytes32 internal constant SIMPLE_LOAN_LIST_PROPOSAL = keccak256("PWNSimpleLoanListProposal");
-    bytes32 internal constant SIMPLE_LOAN_ELASTIC_PROPOSAL = keccak256("PWNSimpleLoanElasticProposal");
-    bytes32 internal constant SIMPLE_LOAN_ELASTIC_CHAINLINK_PROPOSAL = keccak256("PWNSimpleLoanElasticChainlinkProposal");
-    bytes32 internal constant SIMPLE_LOAN_DUTCH_AUCTION_PROPOSAL = keccak256("PWNSimpleLoanDutchAuctionProposal");
+    bytes32 internal constant STABLE_PRODUCT = keccak256("PWNStableProduct");
+    bytes32 internal constant FIXED_PRODUCT = keccak256("PWNFixedProduct");
+    bytes32 internal constant UNISWAP_V3_INDIVIDUAL_PRODUCT = keccak256("PWNUniswapV3IndividualProduct");
+    bytes32 internal constant UNISWAP_V3_SET_PRODUCT = keccak256("PWNUniswapV3SetProduct");
+    bytes32 internal constant INSTALLMENTS_PRODUCT = keccak256("PWNInstallmentsProduct");
 
+    // Others
+    bytes32 internal constant CROWDSOURCE_LENDER_VAULT = keccak256("PWNCrowdsourceLenderVault");
 }
 
+using GnosisSafeUtils for GnosisSafeLike;
+using TimelockUtils for TimelockController;
 
 contract Deploy is Deployments, Script {
-    using GnosisSafeUtils for GnosisSafeLike;
 
     function _protocolNotDeployedOnSelectedChain() internal pure override {
         revert("PWN: selected chain is not set in deployments/latest.json");
@@ -89,640 +91,150 @@ contract Deploy is Deployments, Script {
         return __e.deployer.computeAddress(salt, keccak256(bytecode));
     }
 
-/*
-forge script script/PWN.s.sol:Deploy \
---sig "deployNewProtocolVersionMultichain()" \
---private-key $PRIVATE_KEY \
---multi --verify --broadcast
+
+/**
+forge script script/PWN.s.sol:Deploy --sig "deploy()" \
+--rpc-url $RPC_URL --private-key $PRIVATE_KEY \
+--broadcast --verify
 */
-    /// addresses set in the `deployments/latest.json`.
-    function deployNewProtocolVersionMultichain() external {
-        string[] memory chains = new string[](8);
-        chains[0] = "polygon";
-        chains[1] = "base";
-        chains[2] = "optimism";
-        chains[3] = "world";
-        chains[4] = "gnosis";
-        chains[5] = "arbitrum";
-        chains[6] = "bsc";
-        chains[7] = "cronos";
-        // linea - gas estimate is always super low and tx is pending for days -> execute separately
-        // ethereum - set custom gas price
-
-        for (uint256 i; i < chains.length; ++i) {
-            deployNewProtocolVersion(chains[i]);
-        }
-
-    }
-
-/*
-forge script script/PWN.s.sol:Deploy \
---sig "deployNewProtocolVersion(string)" "mainnet" \
---private-key $PRIVATE_KEY \
---with-gas-price $(cast --to-wei 3 gwei) \
---verify --broadcast
-*/
-    /// @dev Expecting to have deployer, deployerSafe, config, hub & revoked nonce
-    /// addresses set in the `deployments/latest.json`.
-    function deployNewProtocolVersion(string memory chain) public {
-        vm.createSelectFork(chain);
+    function deploy() external {
         _loadDeployedAddresses();
-
-        require(address(__e.deployer) != address(0), "Deployer not set");
-        require(__e.deployerSafe != address(0), "Deployer safe not set");
-        require(address(__d.config) != address(0), "Config not set");
-        require(address(__d.hub) != address(0), "Hub not set");
-        require(address(__d.revokedNonce) != address(0), "Revoked nonce not set");
-
         vm.startBroadcast();
 
-        // Deploy new protocol version without Chainlink contracts
+        // !!! IMPORTANT: LOADING ADDRESSES FROM JSON DOES NOT WORK SOMEHOW, SO I AM JUST HARDCODING THE ADDRESSES HERE !!!
 
-        // - Utilized credit
-        __d.utilizedCredit = PWNUtilizedCredit(_deploy({
-            salt: PWNContractDeployerSalt.UTILIZED_CREDIT,
-            bytecode: abi.encodePacked(
-                __cc.utilizedCredit, abi.encode(address(__d.hub), PWNHubTags.LOAN_PROPOSAL)
-            )
-        }));
+        __d.loanToken = PWNLOAN(0x4440C069272cC34b80C7B11bEE657D0349Ba9C23);
+        __d.config = PWNConfig(0xd52a2898d61636bB3eEF0d145f05352FF543bdCC);
+        __d.categoryRegistry = MultiTokenCategoryRegistry(0xbB2168d5546A94AE2DA9254e63D88F7f137B2534);
 
-        // - Loan
-        __d.simpleLoan = PWNSimpleLoan(_deploy({
-            salt: PWNContractDeployerSalt.SIMPLE_LOAN,
-            bytecode: abi.encodePacked(
-                __cc.simpleLoan_v1_3, abi.encode(address(__d.hub), address(__d.loanToken), address(__d.config), address(__d.revokedNonce), address(__d.categoryRegistry))
-            )
-        }));
+        // __d.loan = PWNLoan(
+        //     _deploy(
+        //         PWNContractDeployerSalt.LOAN,
+        //         abi.encodePacked(
+        //             type(PWNLoan).creationCode,
+        //             abi.encode(
+        //                 address(__d.loanToken), 
+        //                 address(__d.config), 
+        //                 address(__d.categoryRegistry)
+        //             )
+        //         )
+        //     )
+        // );
+        __d.loan = PWNLoan(0xc58791ec351349a82036aE712976109C10e34217);
 
-        // - Proposals
-        __d.simpleLoanSimpleProposal = PWNSimpleLoanSimpleProposal(_deploy({
-            salt: PWNContractDeployerSalt.SIMPLE_LOAN_SIMPLE_PROPOSAL,
-            bytecode: abi.encodePacked(
-                __cc.simpleLoanSimpleProposal_v1_3, abi.encode(address(__d.hub), address(__d.revokedNonce), address(__d.config), address(__d.utilizedCredit))
-            )
-        }));
+        // console2.log("PWNLoan:", address(__d.loan));
 
-        __d.simpleLoanListProposal = PWNSimpleLoanListProposal(_deploy({
-            salt: PWNContractDeployerSalt.SIMPLE_LOAN_LIST_PROPOSAL,
-            bytecode: abi.encodePacked(
-                __cc.simpleLoanListProposal_v1_3, abi.encode(address(__d.hub), address(__d.revokedNonce), address(__d.config), address(__d.utilizedCredit))
-            )
-        }));
+        __d.hub = PWNHub(0x37807A2F031b3B44081F4b21500E5D70EbaDAdd5);
+        __d.revokedNonce = PWNRevokedNonce(0x972204fF33348ee6889B2d0A3967dB67d7b08e4c);
+        __d.utilizedCredit = PWNUtilizedCredit(0x8E6F44DEa3c11d69C63655BDEcbA25Fa986BCE9D);
+        __d.chainlinkFeedRegistry = IChainlinkFeedRegistryLike(0x8D5e90706E52a52853dA9A14fA1c63889a412851);
+        __e.chainlinkL2SequencerUptimeFeed = address(0x0000000000000000000000000000000000000000);
+        __e.weth = address(0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2);
 
-        __d.simpleLoanElasticProposal = PWNSimpleLoanElasticProposal(_deploy({
-            salt: PWNContractDeployerSalt.SIMPLE_LOAN_ELASTIC_PROPOSAL,
-            bytecode: abi.encodePacked(
-                __cc.simpleLoanElasticProposal_v1_1, abi.encode(address(__d.hub), address(__d.revokedNonce), address(__d.config), address(__d.utilizedCredit))
-            )
-        }));
-
-        __d.simpleLoanDutchAuctionProposal = PWNSimpleLoanDutchAuctionProposal(_deploy({
-            salt: PWNContractDeployerSalt.SIMPLE_LOAN_DUTCH_AUCTION_PROPOSAL,
-            bytecode: abi.encodePacked(
-                __cc.simpleLoanDutchAuctionProposal_v1_1, abi.encode(address(__d.hub), address(__d.revokedNonce), address(__d.config), address(__d.utilizedCredit))
-            )
-        }));
-
-        console2.log("Deployment:", chain);
-        console2.log("PWNUtilizedCredit:", address(__d.utilizedCredit));
-        console2.log("PWNSimpleLoan:", address(__d.simpleLoan));
-        console2.log("PWNSimpleLoanSimpleProposal:", address(__d.simpleLoanSimpleProposal));
-        console2.log("PWNSimpleLoanListProposal:", address(__d.simpleLoanListProposal));
-        console2.log("PWNSimpleLoanElasticProposal:", address(__d.simpleLoanElasticProposal));
-        console2.log("PWNSimpleLoanDutchAuctionProposal:", address(__d.simpleLoanDutchAuctionProposal));
-        console2.log("-----------------");
-
-        vm.stopBroadcast();
-    }
-
-/*
-forge script script/PWN.s.sol:Deploy \
---sig "deployChainlinkSupportMultichain()" \
---private-key $PRIVATE_KEY \
---multi --verify --broadcast
-*/
-    /// addresses set in the `deployments/latest.json`.
-    function deployChainlinkSupportMultichain() external {
-        string[] memory chains = new string[](7);
-        chains[0] = "polygon";
-        chains[1] = "arbitrum";
-        chains[2] = "base";
-        chains[3] = "optimism";
-        chains[4] = "bsc";
-        chains[5] = "gnosis";
-        chains[6] = "sonic";
-        // linea - gas estimate is always super low and tx is pending for days -> execute separately
-        // ethereum - set custom gas price
-        // world, unichain, ink are not supported by Chainlink atm
-
-        for (uint256 i; i < chains.length; ++i) {
-            deployChainlinkSupport(chains[i]);
-        }
-
-    }
-
-/*
-forge script script/PWN.s.sol:Deploy \
---sig "deployChainlinkSupport(string)" "[chain]" \
---private-key $PRIVATE_KEY \
---verify --broadcast
-*/
-    /// @dev Expecting to have deployer, deployerSafe, config, hub & revoked nonce
-    /// addresses set in the `deployments/latest.json`.
-    function deployChainlinkSupport(string memory chain) public {
-        vm.createSelectFork(chain);
-        _loadDeployedAddresses();
-
-        require(address(__e.deployer) != address(0), "Deployer not set");
-        require(__e.deployerSafe != address(0), "Deployer safe not set");
-        require(address(__d.config) != address(0), "Config not set");
-        require(address(__d.hub) != address(0), "Hub not set");
-        require(address(__d.revokedNonce) != address(0), "Revoked nonce not set");
-        require(__e.weth != address(0), "WETH not set");
-
-        vm.startBroadcast();
-
-        // - Elastic Chainlink Proposal
-        if (__e.weth != address(0) && (
-            (__e.isL2 && __e.chainlinkL2SequencerUptimeFeed != address(0)) || (!__e.isL2 && __e.chainlinkL2SequencerUptimeFeed == address(0))
-        )) {
-            __d.simpleLoanElasticChainlinkProposal = PWNSimpleLoanElasticChainlinkProposal(_deploy({
-                salt: PWNContractDeployerSalt.SIMPLE_LOAN_ELASTIC_CHAINLINK_PROPOSAL,
-                bytecode: abi.encodePacked(
-                    __cc.simpleLoanElasticChainlinkProposal_v1_0, abi.encode(address(__d.hub), address(__d.revokedNonce), address(__d.config), address(__d.utilizedCredit), address(__d.chainlinkFeedRegistry), __e.chainlinkL2SequencerUptimeFeed, __e.weth)
+        __d.products.installments = PWNInstallmentsProduct(
+            _deploy(
+                PWNContractDeployerSalt.INSTALLMENTS_PRODUCT,
+                abi.encodePacked(
+                    type(PWNInstallmentsProduct).creationCode,
+                    abi.encode(
+                        address(__d.hub), 
+                        address(__d.revokedNonce), 
+                        address(__d.utilizedCredit), 
+                        address(__d.chainlinkFeedRegistry), 
+                        __e.chainlinkL2SequencerUptimeFeed, 
+                        __e.weth
+                    )
                 )
-            }));
-        } else {
-            revert("Unsupported chain");
-        }
-
-        console2.log("Deployment:", chain);
-        console2.log("PWNSimpleLoanElasticChainlinkProposal:", address(__d.simpleLoanElasticChainlinkProposal));
-        console2.log("-----------------");
-
-        vm.stopBroadcast();
-    }
-
-/*
-forge script script/PWN.s.sol:Deploy \
---sig "deployProtocol()" \
---rpc-url $RPC_URL \
---private-key $PRIVATE_KEY \
---with-gas-price $(cast --to-wei 15 gwei) \
---verify --etherscan-api-key $ETHERSCAN_API_KEY \
---broadcast
-*/
-    /// @dev Expecting to have deployer, deployerSafe, adminTimelock, protocolTimelock & daoSafe
-    /// addresses set in the `deployments/latest.json`.
-    function deployProtocol() external {
-        _loadDeployedAddresses();
-
-        require(address(__e.deployer) != address(0), "Deployer not set");
-        require(__e.deployerSafe != address(0), "Deployer safe not set");
-        require(__e.adminTimelock != address(0), "Admin timelock not set");
-        require(__e.protocolTimelock != address(0), "Protocol timelock not set");
-        require(__e.daoSafe != address(0), "DAO safe not set");
-
-        uint256 initialConfigHelper = vmSafe.envUint("INITIAL_CONFIG_HELPER");
-
-        vm.startBroadcast();
-
-        // Deploy protocol
-
-        // - Config
-
-        // Note: To have the same config proxy address on new chains independently of the config implementation,
-        // the config proxy is deployed first with Deployer implementation that has the same address on all chains.
-        // Proxy implementation is then upgraded to the correct one in the next transaction.
-
-        __d.config = PWNConfig(_deploy({
-            salt: PWNContractDeployerSalt.CONFIG_PROXY,
-            bytecode: __cc.config
-        }));
-        __d.configSingleton = PWNConfig(_deploy({
-            salt: PWNContractDeployerSalt.CONFIG,
-            bytecode: __cc.configSingleton_v1_2
-        }));
-
-        vm.stopBroadcast();
-
-
-        vm.startBroadcast(initialConfigHelper);
-        ITransparentUpgradeableProxy(address(__d.config)).upgradeToAndCall(
-            address(__d.configSingleton),
-            abi.encodeWithSelector(PWNConfig.initialize.selector, __e.protocolTimelock, 0, __e.daoSafe)
+            )
         );
-        ITransparentUpgradeableProxy(address(__d.config)).changeAdmin(__e.adminTimelock);
-        vm.stopBroadcast();
+        // __d.products.installments = PWNInstallmentsProduct(address(0x366a95aDB86282d53c905F9b7d62746b02C4F679));
+        console2.log("PWNInstallmentsProduct:", address(__d.products.installments));
 
+        address[] memory addrs = new address[](3);
+        addrs[0] = address(__d.loan);
+        addrs[1] = address(__d.products.installments);
+        addrs[2] = address(__d.products.installments);
 
-        vm.startBroadcast();
-
-        // - Chainlink feed registry
-        __d.chainlinkFeedRegistry = IChainlinkFeedRegistryLike(_deployAndTransferOwnership({ // Need ownership acceptance from the new owner
-            salt: PWNContractDeployerSalt.CHAINLINK_FEED_REGISTRY,
-            owner: __e.protocolTimelock,
-            bytecode: __cc.chainlinkFeedRegistry
-        }));
-
-        // - MultiToken category registry
-        __d.categoryRegistry = MultiTokenCategoryRegistry(_deployAndTransferOwnership({ // Need ownership acceptance from the new owner
-            salt: PWNContractDeployerSalt.CONFIG,
-            owner: __e.protocolTimelock,
-            bytecode: __cc.categoryRegistry
-        }));
-
-        // - Hub
-        __d.hub = PWNHub(_deployAndTransferOwnership({ // Need ownership acceptance from the new owner
-            salt: PWNContractDeployerSalt.HUB,
-            owner: __e.protocolTimelock,
-            bytecode: __cc.hub
-        }));
-
-        // - LOAN token
-        __d.loanToken = PWNLOAN(_deploy({
-            salt: PWNContractDeployerSalt.LOAN,
-            bytecode: abi.encodePacked(__cc.loanToken, abi.encode(address(__d.hub)))
-        }));
-
-        // - Revoked nonces
-        __d.revokedNonce = PWNRevokedNonce(_deploy({
-            salt: PWNContractDeployerSalt.REVOKED_NONCE,
-            bytecode: abi.encodePacked(__cc.revokedNonce, abi.encode(address(__d.hub), PWNHubTags.NONCE_MANAGER))
-        }));
-
-        // - Utilized credit
-        __d.utilizedCredit = PWNUtilizedCredit(_deploy({
-            salt: PWNContractDeployerSalt.UTILIZED_CREDIT,
-            bytecode: abi.encodePacked(__cc.utilizedCredit, abi.encode(address(__d.hub), PWNHubTags.LOAN_PROPOSAL))
-        }));
-
-        // - Loan types
-        __d.simpleLoan = PWNSimpleLoan(_deploy({
-            salt: PWNContractDeployerSalt.SIMPLE_LOAN,
-            bytecode: abi.encodePacked(
-                __cc.simpleLoan_v1_3, abi.encode(address(__d.hub), address(__d.loanToken), address(__d.config), address(__d.revokedNonce), address(__d.categoryRegistry))
-            )
-        }));
-
-        // - Proposals
-        __d.simpleLoanSimpleProposal = PWNSimpleLoanSimpleProposal(_deploy({
-            salt: PWNContractDeployerSalt.SIMPLE_LOAN_SIMPLE_PROPOSAL,
-            bytecode: abi.encodePacked(
-                __cc.simpleLoanSimpleProposal_v1_3, abi.encode(address(__d.hub), address(__d.revokedNonce), address(__d.config), address(__d.utilizedCredit))
-            )
-        }));
-
-        __d.simpleLoanListProposal = PWNSimpleLoanListProposal(_deploy({
-            salt: PWNContractDeployerSalt.SIMPLE_LOAN_LIST_PROPOSAL,
-            bytecode: abi.encodePacked(
-                __cc.simpleLoanListProposal_v1_3, abi.encode(address(__d.hub), address(__d.revokedNonce), address(__d.config), address(__d.utilizedCredit))
-            )
-        }));
-
-        if (__e.weth != address(0) && (
-            (__e.isL2 && __e.chainlinkL2SequencerUptimeFeed != address(0)) || (!__e.isL2 && __e.chainlinkL2SequencerUptimeFeed == address(0))
-        )) {
-            __d.simpleLoanElasticChainlinkProposal = PWNSimpleLoanElasticChainlinkProposal(_deploy({
-                salt: PWNContractDeployerSalt.SIMPLE_LOAN_ELASTIC_CHAINLINK_PROPOSAL,
-                bytecode: abi.encodePacked(
-                    __cc.simpleLoanElasticChainlinkProposal_v1_0, abi.encode(address(__d.hub), address(__d.revokedNonce), address(__d.config), address(__d.utilizedCredit), address(__d.chainlinkFeedRegistry), __e.chainlinkL2SequencerUptimeFeed, __e.weth)
-                )
-            }));
-        }
-
-        __d.simpleLoanElasticProposal = PWNSimpleLoanElasticProposal(_deploy({
-            salt: PWNContractDeployerSalt.SIMPLE_LOAN_ELASTIC_PROPOSAL,
-            bytecode: abi.encodePacked(
-                __cc.simpleLoanElasticProposal_v1_1, abi.encode(address(__d.hub), address(__d.revokedNonce), address(__d.config), address(__d.utilizedCredit))
-            )
-        }));
-
-        __d.simpleLoanDutchAuctionProposal = PWNSimpleLoanDutchAuctionProposal(_deploy({
-            salt: PWNContractDeployerSalt.SIMPLE_LOAN_DUTCH_AUCTION_PROPOSAL,
-            bytecode: abi.encodePacked(
-                __cc.simpleLoanDutchAuctionProposal_v1_1, abi.encode(address(__d.hub), address(__d.revokedNonce), address(__d.config), address(__d.utilizedCredit))
-            )
-        }));
-
-        console2.log("PWNChainlinkFeedRegistry:", address(__d.chainlinkFeedRegistry));
-        console2.log("MultiToken Category Registry:", address(__d.categoryRegistry));
-        console2.log("PWNConfig - singleton:", address(__d.configSingleton));
-        console2.log("PWNConfig - proxy:", address(__d.config));
-        console2.log("PWNHub:", address(__d.hub));
-        console2.log("PWNLOAN:", address(__d.loanToken));
-        console2.log("PWNRevokedNonce:", address(__d.revokedNonce));
-        console2.log("PWNUtilizedCredit:", address(__d.utilizedCredit));
-        console2.log("PWNSimpleLoan:", address(__d.simpleLoan));
-        console2.log("PWNSimpleLoanSimpleProposal:", address(__d.simpleLoanSimpleProposal));
-        console2.log("PWNSimpleLoanListProposal:", address(__d.simpleLoanListProposal));
-        console2.log("PWNSimpleLoanElasticChainlinkProposal:", address(__d.simpleLoanElasticChainlinkProposal));
-        console2.log("PWNSimpleLoanElasticProposal:", address(__d.simpleLoanElasticProposal));
-        console2.log("PWNSimpleLoanDutchAuctionProposal:", address(__d.simpleLoanDutchAuctionProposal));
-
-        vm.stopBroadcast();
-    }
-
-}
-
-
-contract Setup is Deployments, Script {
-    using stdJson for string;
-    using GnosisSafeUtils for GnosisSafeLike;
-    using TimelockUtils for TimelockController;
-
-    function _protocolNotDeployedOnSelectedChain() internal pure override {
-        revert("PWN: selected chain is not set in deployments/latest.json");
-    }
-
-/*
-forge script script/PWN.s.sol:Setup \
---sig "setupNewProtocolVersion()" \
---rpc-url $RPC_URL \
---private-key $PRIVATE_KEY \
---broadcast
-*/
-    /// @dev Expecting to have protocol addresses set in the `deployments/latest.json`
-    /// Can be used only in fork tests, because safe has threshold >1 and hub is owner by a timelock.
-    function setupNewProtocolVersion() external {
-        _loadDeployedAddresses();
-
-        vm.startBroadcast();
-
-        _acceptOwnership(__e.daoSafe, __e.protocolTimelock, address(__d.chainlinkFeedRegistry));
-        _setTags(true);
-
-        vm.stopBroadcast();
-    }
-
-/*
-forge script script/PWN.s.sol:Setup \
---sig "setupProtocol()" \
---rpc-url $RPC_URL \
---private-key $PRIVATE_KEY \
---with-gas-price $(cast --to-wei 15 gwei) \
---broadcast
-*/
-    /// @dev Expecting to have protocol addresses set in the `deployments/latest.json`
-    function setupProtocol() external {
-        _loadDeployedAddresses();
-
-        require(address(__e.daoSafe) != address(0), "Protocol safe not set");
-        require(address(__d.categoryRegistry) != address(0), "Category registry not set");
-        require(address(__d.hub) != address(0), "Hub not set");
-        require(address(__d.chainlinkFeedRegistry) != address(0), "Chainlink feed registry not set");
-
-        vm.startBroadcast();
-
-        _acceptOwnership(__e.daoSafe, __e.protocolTimelock, address(__d.categoryRegistry));
-        _acceptOwnership(__e.daoSafe, __e.protocolTimelock, address(__d.hub));
-        _acceptOwnership(__e.daoSafe, __e.protocolTimelock, address(__d.chainlinkFeedRegistry));
-        _setTags(true);
-
-        vm.stopBroadcast();
-    }
-
-/*
-forge script script/PWN.s.sol:Setup \
---sig "removeCurrentLoanProposalTags()" \
---rpc-url $RPC_URL \
---private-key $PRIVATE_KEY \
---broadcast
-*/
-    function removeCurrentLoanProposalTags() external {
-        _loadDeployedAddresses();
-
-        vm.startBroadcast();
-        _setTags(false);
-        vm.stopBroadcast();
-    }
-
-    function _acceptOwnership(address safe, address timelock, address contract_) internal {
-        TimelockController(payable(timelock)).scheduleAndExecute(
-            GnosisSafeLike(safe),
-            contract_,
-            abi.encodeWithSignature("acceptOwnership()")
-        );
-        console2.log("Accept ownership tx succeeded");
-    }
-
-/*
-forge script script/PWN.s.sol:Setup --sig "printTagsCalldata(string)" "chain"
-*/
-    function printTagsCalldata(string memory chain) external {
-        vm.createSelectFork(chain);
-        _loadDeployedAddresses();
-
-        require(address(__d.simpleLoan) != address(0), "Simple loan not set");
-        require(address(__d.simpleLoanSimpleProposal) != address(0), "Simple loan simple proposal not set");
-        require(address(__d.simpleLoanListProposal) != address(0), "Simple loan list proposal not set");
-        require(address(__d.simpleLoanElasticProposal) != address(0), "Simple loan elastic proposal not set");
-        require(address(__d.simpleLoanDutchAuctionProposal) != address(0), "Simple loan dutch auctin proposal not set");
-
-        address[] memory addrs = new address[](10);
-        addrs[0] = address(__d.simpleLoanSimpleProposal);
-        addrs[1] = address(__d.simpleLoanSimpleProposal);
-
-        addrs[2] = address(__d.simpleLoanListProposal);
-        addrs[3] = address(__d.simpleLoanListProposal);
-
-        addrs[4] = address(__d.simpleLoanElasticProposal);
-        addrs[5] = address(__d.simpleLoanElasticProposal);
-
-        addrs[6] = address(__d.simpleLoanDutchAuctionProposal);
-        addrs[7] = address(__d.simpleLoanDutchAuctionProposal);
-
-        addrs[8] = address(__d.simpleLoan);
-        addrs[9] = address(__d.simpleLoan);
-
-        bytes32[] memory tags = new bytes32[](10);
-        tags[0] = PWNHubTags.LOAN_PROPOSAL;
-        tags[1] = PWNHubTags.NONCE_MANAGER;
-
-        tags[2] = PWNHubTags.LOAN_PROPOSAL;
-        tags[3] = PWNHubTags.NONCE_MANAGER;
-
-        tags[4] = PWNHubTags.LOAN_PROPOSAL;
-        tags[5] = PWNHubTags.NONCE_MANAGER;
-
-        tags[6] = PWNHubTags.LOAN_PROPOSAL;
-        tags[7] = PWNHubTags.NONCE_MANAGER;
-
-        tags[8] = PWNHubTags.ACTIVE_LOAN;
-        tags[9] = PWNHubTags.NONCE_MANAGER;
-
-        console2.logBytes(abi.encodeWithSignature("setTags(address[],bytes32[],bool)", addrs, tags, true));
-    }
-
-    function _setTags(bool set) internal {
-        require(address(__d.simpleLoan) != address(0), "Simple loan not set");
-        require(address(__d.simpleLoanSimpleProposal) != address(0), "Simple loan simple proposal not set");
-        require(address(__d.simpleLoanListProposal) != address(0), "Simple loan list proposal not set");
-        require(address(__d.simpleLoanElasticProposal) != address(0), "Simple loan elastic proposal not set");
-        require(address(__d.simpleLoanDutchAuctionProposal) != address(0), "Simple loan dutch auctin proposal not set");
-        require(address(__e.protocolTimelock) != address(0), "Protocol timelock not set");
-        require(address(__e.daoSafe) != address(0), "DAO safe not set");
-        require(address(__d.hub) != address(0), "Hub not set");
-
-        bool chainlinkSupported = address(__d.simpleLoanElasticChainlinkProposal) != address(0);
-
-        address[] memory addrs = new address[](chainlinkSupported ? 12 : 10);
-        addrs[0] = address(__d.simpleLoan);
-        addrs[1] = address(__d.simpleLoan);
-
-        addrs[2] = address(__d.simpleLoanSimpleProposal);
-        addrs[3] = address(__d.simpleLoanSimpleProposal);
-
-        addrs[4] = address(__d.simpleLoanListProposal);
-        addrs[5] = address(__d.simpleLoanListProposal);
-
-        addrs[6] = address(__d.simpleLoanElasticProposal);
-        addrs[7] = address(__d.simpleLoanElasticProposal);
-
-        addrs[8] = address(__d.simpleLoanDutchAuctionProposal);
-        addrs[9] = address(__d.simpleLoanDutchAuctionProposal);
-
-        bytes32[] memory tags = new bytes32[](chainlinkSupported ? 12 : 10);
+        bytes32[] memory tags = new bytes32[](3);
         tags[0] = PWNHubTags.ACTIVE_LOAN;
-        tags[1] = PWNHubTags.NONCE_MANAGER;
+        tags[1] = PWNHubTags.LOAN_PROPOSAL;
+        tags[2] = PWNHubTags.NONCE_MANAGER;
 
-        tags[2] = PWNHubTags.LOAN_PROPOSAL;
-        tags[3] = PWNHubTags.NONCE_MANAGER;
+// 0xf12715a1000000000000000000000000000000000000000000000000000000000000006000000000000000000000000000000000000000000000000000000000000000e000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000003000000000000000000000000c58791ec351349a82036ae712976109c10e34217000000000000000000000000e24d470dfda38ace1e154f55997df34859892970000000000000000000000000e24d470dfda38ace1e154f55997df3485989297000000000000000000000000000000000000000000000000000000000000000039e56ea094d7a53440eef11fa42b63159fbf703b4ee579494a6ae85afc5603594c0ba7a416221f318a8087fd62f9ff407488b7f5501e79caf9b0666c2df326b9ce41b33e4d1c538d376dd219215a123562fbb87b8c85fa2aa4ebbd8810c2454d9
 
-        tags[4] = PWNHubTags.LOAN_PROPOSAL;
-        tags[5] = PWNHubTags.NONCE_MANAGER;
+        // 0x000000000000000000000000000000000000000000000000000000000000006000000000000000000000000000000000000000000000000000000000000000e000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000003000000000000000000000000c58791ec351349a82036ae712976109c10e34217000000000000000000000000e24d470dfda38ace1e154f55997df34859892970000000000000000000000000e24d470dfda38ace1e154f55997df3485989297000000000000000000000000000000000000000000000000000000000000000039e56ea094d7a53440eef11fa42b63159fbf703b4ee579494a6ae85afc5603594c0ba7a416221f318a8087fd62f9ff407488b7f5501e79caf9b0666c2df326b9ce41b33e4d1c538d376dd219215a123562fbb87b8c85fa2aa4ebbd8810c2454d9
 
-        tags[6] = PWNHubTags.LOAN_PROPOSAL;
-        tags[7] = PWNHubTags.NONCE_MANAGER;
+        // note: this should be called on the protocolTimelock contract and use `schedule` and then `execute`
+        //  functions where the target arg is the PWNHub and the data is the encoded bytes logged below
+        // note 2: when setting tags for proposal, it needs to have both LOAN_PROPOSAL and NONCE_MANAGER
+        //  tags in order to work fully correctly
+        console2.logBytes(abi.encodeWithSignature("setTags(address[],bytes32[],bool)", addrs, tags, true));
 
-        tags[8] = PWNHubTags.LOAN_PROPOSAL;
-        tags[9] = PWNHubTags.NONCE_MANAGER;
+        /*
+            USDC --> weETH route
+            1) USDC --> USD  ( 0x8fFfFfd4AfB6115b954Bd326cbe7B4BA576818f6 , non inverted )
+            2) USD --> ETH   ( 0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419 , inverted )
+            3) eth --> weETH ( 0x5c9C449BbC9a6075A2c061dF312a35fd1E05fF22 , inverted )
+        */
 
-        if (chainlinkSupported) {
-            addrs[10] = address(__d.simpleLoanElasticChainlinkProposal);
-            addrs[11] = address(__d.simpleLoanElasticChainlinkProposal);
-            tags[10] = PWNHubTags.LOAN_PROPOSAL;
-            tags[11] = PWNHubTags.NONCE_MANAGER;
-        }
+        address[] memory feedIntermediaryDenominations = new address[](2);
+        feedIntermediaryDenominations[0] = address(0x0000000000000000000000000000000000000348); // USD
+        feedIntermediaryDenominations[1] = address(0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE); // ETH
+        bool[] memory feedInvertFlags = new bool[](3);
+        feedInvertFlags[0] = false;
+        feedInvertFlags[1] = true;
+        feedInvertFlags[2] = true;
+       
+        /*
+            SEPOLIA ROUTE
+            EURS --> WETH route
+            - assuming EURS === EUR as there is no separate EURS feed on Sepolia
+            - assuming that WETH === ETH as there is no separate WETH feed on Sepolia
+            1) EUR --> USD (0x1a81afB8146aeFfCFc5E50e8479e826E7D55b910, non inverted)
+            2) USD --> ETH (0x694AA1769357215DE4FAC081bf1f309aDC325306, inverted)
+        address[] memory feedIntermediaryDenominations = new address[](1);
+        feedIntermediaryDenominations[0] = address(0x0000000000000000000000000000000000000348); // USD
+        bool[] memory feedInvertFlags = new bool[](2);
+        feedInvertFlags[0] = false;
+        feedInvertFlags[1] = true;
+        */
 
-        TimelockController(payable(__e.protocolTimelock)).scheduleAndExecute(
-            GnosisSafeLike(__e.daoSafe),
-            address(__d.hub),
-            abi.encodeWithSignature("setTags(address[],bytes32[],bool)", addrs, tags, set)
+        // __d.loan = PWNLoan(0xc58791ec351349a82036aE712976109C10e34217);
+        // __d.products.installments = PWNInstallmentsProduct(0x68669e7ec29070e3dfa684cb4893282Cd4C9E608);
+        __e.aave = IAaveLike(address(0x87870Bca3F3fD6335C3F4ce8392D69350B4fA4E2));
+
+        __d.crowdsourceLenderVault = PWNCrowdsourceLenderVault(
+            _deploy(
+                PWNContractDeployerSalt.CROWDSOURCE_LENDER_VAULT,
+                abi.encodePacked(
+                    type(PWNCrowdsourceLenderVault).creationCode,
+                    abi.encode(
+                        address(__d.loan), 
+                        address(__d.products.installments), 
+                        address(__e.aave),
+                        "BordelMortgageVaultShare", 
+                        "BORDEL",
+                        PWNCrowdsourceLenderVault.Terms({
+                            collateralAddress: address(0xCd5fE23C85820F7B72D0926FC9b05b43E359b7ee), // weETH
+                            creditAddress: address(0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48), // USDC
+                            feedIntermediaryDenominations: feedIntermediaryDenominations,
+                            feedInvertFlags: feedInvertFlags,
+                            loanToValue: 7500, // 75%
+                            interestAPR: 250, // 2.5%
+                            postponement: 15780000, // 6 months in seconds
+                            duration: 157800000, // 5 years in seconds
+                            minCreditAmount: 180000000000, // 180 000 USDC (6 decimals)
+                            expiration: block.timestamp + 6480000, // 75 days from now
+                            allowedAcceptor: address(0x8a7a728a181E674833E018706422cb28543abD87)
+                        })
+                    )
+                )
+            )
         );
 
-        console2.log("Tags set succeeded (%s)", tags.length);
-        for (uint256 i; i < addrs.length; ++i) {
-            if (set) console2.log("-- tag set:", addrs[i]);
-            else console2.log("-- tag removed:", addrs[i]);
-            console2.logBytes32(tags[i]);
-        }
-    }
-
-/*
-forge script script/PWN.s.sol:Setup \
---sig "setDefaultMetadata(string)" $METADATA \
---rpc-url $RPC_URL \
---private-key $PRIVATE_KEY \
---with-gas-price $(cast --to-wei 15 gwei) \
---broadcast
-*/
-    /// @dev Expecting to have daoSafe, protocol timelock & config addresses set in the `deployments/latest.json`
-    function setDefaultMetadata(string memory metadata) external {
-        _loadDeployedAddresses();
-
-        require(address(__e.daoSafe) != address(0), "DAO safe not set");
-        require(address(__e.protocolTimelock) != address(0), "Protocol timelock not set");
-        require(address(__d.config) != address(0), "Config not set");
-
-        vm.startBroadcast();
-
-        TimelockController(payable(__e.protocolTimelock)).scheduleAndExecute(
-            GnosisSafeLike(__e.daoSafe),
-            address(__d.config),
-            abi.encodeWithSignature("setDefaultLOANMetadataUri(string)", metadata)
-        );
-        console2.log("Metadata set:", metadata);
+        console2.log("PWNCrowdsourceLenderVault:", address(__d.crowdsourceLenderVault));
 
         vm.stopBroadcast();
-    }
-
-/*
-forge script script/PWN.s.sol:Setup \
---sig "registerCategory()" {addr} {category} \
---rpc-url $RPC_URL \
---private-key $PRIVATE_KEY \
---with-gas-price $(cast --to-wei 15 gwei) \
---broadcast
-*/
-    /// @dev Expecting to have daoSafe, protocol timelock & category registry addresses set in the `deployments/latest.json`
-    function registerCategory(address assetAddress, uint8 category) external {
-        _loadDeployedAddresses();
-
-        require(address(__e.daoSafe) != address(0), "DAO safe not set");
-        require(address(__e.protocolTimelock) != address(0), "Protocol timelock not set");
-        require(address(__d.categoryRegistry) != address(0), "Category Registry not set");
-
-        vm.startBroadcast();
-
-        TimelockController(payable(__e.protocolTimelock)).scheduleAndExecute(
-            GnosisSafeLike(__e.daoSafe),
-            address(__d.categoryRegistry),
-            abi.encodeWithSignature("registerCategoryValue(address,uint8)", assetAddress, category)
-        );
-        console2.log("Category registered:", assetAddress, category);
-
-        vm.stopBroadcast();
-    }
-
-/*
-forge script script/PWN.s.sol:Setup --sig "printRegisterPriceFeeds(string)" "polygon"
-*/
-    function printRegisterPriceFeeds(string memory chain) external {
-        vm.createSelectFork(chain);
-        _loadDeployedAddresses();
-
-        require(address(__d.chainlinkFeedRegistry) != address(0), "Chainlink feed registry not set");
-
-        // Assumes that the price feeds are in the `script/priceFeeds.json` file and that the file is in the format:
-        // [
-        //   ["base", "quote", "feed"],
-        //   ...
-        //   ["base", "quote", "feed"]
-        // ]
-        string memory priceFeedsJson = vm.readFile(string.concat(vm.projectRoot(), "/script/priceFeeds.json"));
-        bytes memory rawPriceFeeds = priceFeedsJson.parseRaw(".");
-        address[][] memory feeds = abi.decode(rawPriceFeeds, (address[][]));
-
-        uint256 length = feeds.length;
-        address[] memory targets = new address[](length * 2);
-        uint256[] memory values = new uint256[](length * 2);
-        bytes[] memory payloads = new bytes[](length * 2);
-
-        for (uint256 i; i < length; ++i) {
-            require(feeds[i].length == 3, "Invalid price feed");
-
-            targets[i] = address(__d.chainlinkFeedRegistry);
-            targets[i + length] = address(__d.chainlinkFeedRegistry);
-            payloads[i] = abi.encodeWithSelector(
-                IChainlinkFeedRegistryLike.proposeFeed.selector, feeds[i][0], feeds[i][1], feeds[i][2]
-            );
-            payloads[i + length] = abi.encodeWithSelector(
-                IChainlinkFeedRegistryLike.confirmFeed.selector, feeds[i][0], feeds[i][1], feeds[i][2]
-            );
-        }
-
-        bytes memory sbCalldata = abi.encodeWithSelector(
-            TimelockController.scheduleBatch.selector, targets, values, payloads, bytes32(0), bytes32(0), 0
-        );
-        bytes memory ebCalldata = abi.encodeWithSelector(
-            TimelockController.executeBatch.selector, targets, values, payloads, bytes32(0), bytes32(0)
-        );
-
-        console2.log("scheduleBatch calldata:");
-        console2.logBytes(sbCalldata);
-        console2.log("executeBatch calldata:");
-        console2.logBytes(ebCalldata);
     }
 
 }

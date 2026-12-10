@@ -12,29 +12,46 @@ import {
     IPWNDeployer,
     PWNHub,
     PWNHubTags,
-    PWNSimpleLoan,
-    PWNSimpleLoanDutchAuctionProposal,
-    PWNSimpleLoanElasticChainlinkProposal,
-    PWNSimpleLoanElasticProposal,
-    PWNSimpleLoanListProposal,
-    PWNSimpleLoanSimpleProposal,
+    PWNLoan,
     PWNLOAN,
+    PWNStableProduct,
+    PWNInstallmentsProduct,
+    PWNFixedProduct,
+    PWNUniswapV3IndividualProduct,
+    PWNUniswapV3SetProduct,
     PWNRevokedNonce,
     PWNUtilizedCredit,
     MultiTokenCategoryRegistry,
-    IChainlinkFeedRegistryLike
+    IChainlinkAggregatorLike,
+    IChainlinkFeedRegistryLike,
+    PWNRefinanceBorrowerCreateHook,
+    PWN4626VaultLenderHook,
+    PWNAaveLenderHook,
+    PWNCompoundLenderHook,
+    PWNDirectLenderRepaymentHook
 } from "pwn/Deployments.sol";
+import { INonfungiblePositionManager } from "pwn/periphery/lib/UniswapV3.sol";
 
 
 abstract contract DeploymentTest is Deployments, Test {
 
-    uint256 lenderPK = uint256(777);
-    address lender = vm.addr(lenderPK);
-    uint256 borrowerPK = uint256(888);
-    address borrower = vm.addr(borrowerPK);
+    uint256 lenderPK;
+    address lender;
+    uint256 borrowerPK;
+    address borrower;
 
     function setUp() public virtual {
-        _loadDeployedAddresses();
+        _loadCreationCode(vm.projectRoot());
+        _loadExternalAddresses(vm.projectRoot(), "1");
+
+        // note: there is issue that tests are failing if only some of the contracts/products
+        //  are deployed (e.g. only Installments product is deployed, while Stable product not yet)
+        //  and because of this we are calling the _protocolNotDeployedOnSelectedChain() fallback
+        // _loadDeployedAddresses();
+        _protocolNotDeployedOnSelectedChain();
+
+        (lender, lenderPK) = makeAddrAndKey("lender");
+        (borrower, borrowerPK) = makeAddrAndKey("borrower");
 
         vm.label(lender, "lender");
         vm.label(borrower, "borrower");
@@ -81,86 +98,94 @@ abstract contract DeploymentTest is Deployments, Test {
         __d.utilizedCredit = new PWNUtilizedCredit(address(__d.hub), PWNHubTags.LOAN_PROPOSAL);
 
         __d.loanToken = new PWNLOAN(address(__d.hub));
-        __d.simpleLoan = new PWNSimpleLoan(
-            address(__d.hub),
+        __d.loan = new PWNLoan(
             address(__d.loanToken),
             address(__d.config),
-            address(__d.revokedNonce),
             address(__d.categoryRegistry)
         );
 
-        __d.simpleLoanSimpleProposal = new PWNSimpleLoanSimpleProposal(
-            address(__d.hub),
-            address(__d.revokedNonce),
-            address(__d.config),
-            address(__d.utilizedCredit)
-        );
-        __d.simpleLoanListProposal = new PWNSimpleLoanListProposal(
-            address(__d.hub),
-            address(__d.revokedNonce),
-            address(__d.config),
-            address(__d.utilizedCredit)
-        );
-        __d.simpleLoanElasticChainlinkProposal = new PWNSimpleLoanElasticChainlinkProposal(
-            address(__d.hub),
-            address(__d.revokedNonce),
-            address(__d.config),
-            address(__d.utilizedCredit),
-            address(__d.chainlinkFeedRegistry),
-            __e.chainlinkL2SequencerUptimeFeed,
+        // Products
+        __d.products.stable = new PWNStableProduct(
+            __d.hub,
+            __d.revokedNonce,
+            __d.utilizedCredit,
+            __d.chainlinkFeedRegistry,
+            IChainlinkAggregatorLike(__e.chainlinkL2SequencerUptimeFeed),
             __e.weth
         );
-        __d.simpleLoanElasticProposal = new PWNSimpleLoanElasticProposal(
-            address(__d.hub),
-            address(__d.revokedNonce),
-            address(__d.config),
-            address(__d.utilizedCredit)
+        __d.products.installments = new PWNInstallmentsProduct(
+            __d.hub,
+            __d.revokedNonce,
+            __d.utilizedCredit,
+            __d.chainlinkFeedRegistry,
+            IChainlinkAggregatorLike(__e.chainlinkL2SequencerUptimeFeed),
+            __e.weth
         );
-        __d.simpleLoanDutchAuctionProposal = new PWNSimpleLoanDutchAuctionProposal(
-            address(__d.hub),
-            address(__d.revokedNonce),
-            address(__d.config),
-            address(__d.utilizedCredit)
+        __d.products._fixed = new PWNFixedProduct(
+            __d.hub,
+            __d.revokedNonce,
+            __d.utilizedCredit,
+            __d.chainlinkFeedRegistry,
+            IChainlinkAggregatorLike(__e.chainlinkL2SequencerUptimeFeed),
+            __e.weth
         );
+        __d.products.uniswapV3Individual = new PWNUniswapV3IndividualProduct(
+            __d.hub,
+            __d.revokedNonce,
+            __e.uniswapV3Factory,
+            INonfungiblePositionManager(__e.uniswapV3NFTPositionManager),
+            __d.chainlinkFeedRegistry,
+            IChainlinkAggregatorLike(__e.chainlinkL2SequencerUptimeFeed),
+            __e.weth
+        );
+        __d.products.uniswapV3Set = new PWNUniswapV3SetProduct(
+            __d.hub,
+            __d.revokedNonce,
+            __d.utilizedCredit,
+            __e.uniswapV3Factory,
+            INonfungiblePositionManager(__e.uniswapV3NFTPositionManager),
+            __d.chainlinkFeedRegistry,
+            IChainlinkAggregatorLike(__e.chainlinkL2SequencerUptimeFeed),
+            __e.weth
+        );
+
+        // Hooks
+        __d.hooks.refinanceBorrowerCreate = new PWNRefinanceBorrowerCreateHook(__d.hub);
+        __d.hooks.vaultLender = new PWN4626VaultLenderHook(__d.hub);
+        __d.hooks.aaveLender = new PWNAaveLenderHook(__d.hub, __e.aave);
+        __d.hooks.compoundLender = new PWNCompoundLenderHook(__d.hub);
+        __d.hooks.directLenderRepayment = new PWNDirectLenderRepaymentHook();
 
         // Set hub tags
-        address[] memory addrs = new address[](12);
-        addrs[0] = address(__d.simpleLoan);
-        addrs[1] = address(__d.simpleLoan);
+        address[] memory addrs = new address[](11);
+        addrs[0] = address(__d.loan);
 
-        addrs[2] = address(__d.simpleLoanSimpleProposal);
-        addrs[3] = address(__d.simpleLoanSimpleProposal);
+        addrs[1] = address(__d.products.stable);
+        addrs[2] = address(__d.products.installments);
+        addrs[3] = address(__d.products._fixed);
+        addrs[4] = address(__d.products.uniswapV3Individual);
+        addrs[5] = address(__d.products.uniswapV3Set);
 
-        addrs[4] = address(__d.simpleLoanListProposal);
-        addrs[5] = address(__d.simpleLoanListProposal);
+        addrs[6] = address(__d.products.stable);
+        addrs[7] = address(__d.products.installments);
+        addrs[8] = address(__d.products._fixed);
+        addrs[9] = address(__d.products.uniswapV3Individual);
+        addrs[10] = address(__d.products.uniswapV3Set);
 
-        addrs[6] = address(__d.simpleLoanElasticChainlinkProposal);
-        addrs[7] = address(__d.simpleLoanElasticChainlinkProposal);
-
-        addrs[8] = address(__d.simpleLoanElasticProposal);
-        addrs[9] = address(__d.simpleLoanElasticProposal);
-
-        addrs[10] = address(__d.simpleLoanDutchAuctionProposal);
-        addrs[11] = address(__d.simpleLoanDutchAuctionProposal);
-
-        bytes32[] memory tags = new bytes32[](12);
+        bytes32[] memory tags = new bytes32[](11);
         tags[0] = PWNHubTags.ACTIVE_LOAN;
+
         tags[1] = PWNHubTags.NONCE_MANAGER;
-
-        tags[2] = PWNHubTags.LOAN_PROPOSAL;
+        tags[2] = PWNHubTags.NONCE_MANAGER;
         tags[3] = PWNHubTags.NONCE_MANAGER;
-
-        tags[4] = PWNHubTags.LOAN_PROPOSAL;
+        tags[4] = PWNHubTags.NONCE_MANAGER;
         tags[5] = PWNHubTags.NONCE_MANAGER;
 
         tags[6] = PWNHubTags.LOAN_PROPOSAL;
-        tags[7] = PWNHubTags.NONCE_MANAGER;
-
+        tags[7] = PWNHubTags.LOAN_PROPOSAL;
         tags[8] = PWNHubTags.LOAN_PROPOSAL;
-        tags[9] = PWNHubTags.NONCE_MANAGER;
-
+        tags[9] = PWNHubTags.LOAN_PROPOSAL;
         tags[10] = PWNHubTags.LOAN_PROPOSAL;
-        tags[11] = PWNHubTags.NONCE_MANAGER;
 
         vm.prank(__e.protocolTimelock);
         __d.hub.setTags(addrs, tags, true);
