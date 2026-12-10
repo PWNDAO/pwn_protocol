@@ -71,13 +71,24 @@ PWN is deployed on the following chains:
 - Linea (59144)
 - Sepolia (11155111)
 
+## AI agents
+
+Two agent skills from [PWNDAO/agent-skills](https://github.com/PWNDAO/agent-skills) teach AI coding agents (Claude Code, Codex, Cursor, GitHub Copilot and others) to work with PWN:
+
+- [`pwn-protocol-v1-5`](https://github.com/PWNDAO/agent-skills/tree/main/skills/pwn-protocol-v1-5), for the v1.5 contracts in this repo: build, publish, sign and accept Installments loan proposals; track the declining debt limit and the minimum repayment that keeps a loan safe; repay, claim, liquidate or revoke; deposit into and redeem crowdsource lender vaults; and decode reverts. Its references explain products, hooks, the Installments maths and every custom error.
+- [`pwn-protocol-v1-3`](https://github.com/PWNDAO/agent-skills/tree/main/skills/pwn-protocol-v1-3), for the v1.3 contracts (`PWNSimpleLoan` and its proposal types) from the [`v1.3` tag](https://github.com/PWNDAO/pwn_protocol/tree/v1.3).
+
+Install them with:
+
+```sh
+npx skills add PWNDAO/agent-skills
+```
+
+In Claude Code, you can also run `/plugin marketplace add PWNDAO/agent-skills` and then `/plugin install pwn-protocol-v1-5@pwn-agent-skills`. See [PWNDAO/agent-skills](https://github.com/PWNDAO/agent-skills) for details.
+
 ## Contributing
 
 We welcome contributions from the community. If you're a developer interested in contributing to PWN, please see our developer docs for more information.
-
-## PWN is Hiring!
-
-We're always looking for talented individuals to join our team. If you're passionate about decentralized finance and want to contribute to the future of P2P lending, check out our job postings [here](https://www.notion.so/PWN-is-hiring-f5a49899369045e39f41fc7e4c7b5633).
 
 ## Contact
 
