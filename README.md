@@ -16,7 +16,7 @@ The repo also contains the Stable, Fixed and Uniswap v3 products. They are not d
 
 ## Developer Documentation
 
-For developers interested in integrating with or building on top of PWN, we provide comprehensive documentation. You can find in-depth information about our smart contracts and their usage in the [PWN Developer Docs](https://dev-docs.pwn.xyz/).
+The [PWN Developer Docs](https://dev-docs.pwn.xyz/) and the [user docs](https://docs.pwn.xyz/) currently cover v1.3. They don't document v1.5 yet. For v1.5, read the Solidity source in this repo, [`deployments/protocol/v1.5.json`](deployments/protocol/v1.5.json) and the `pwn-protocol-v1-5` [agent skill](#ai-agents).
 
 ## Deployment
 
