@@ -1,0 +1,5 @@
+# Agent instructions
+
+- The `pwn-protocol-v1-3` skill from [PWNDAO/agent-skills](https://github.com/PWNDAO/agent-skills) covers the deployed PWN **v1.3** contracts: the [`v1.3` tag](https://github.com/PWNDAO/pwn_protocol/tree/v1.3) of this repo, plus one later change to the Elastic Chainlink proposal that the skill describes. Use it to interact with v1.3 (create, sign or accept loan proposals; repay, claim, extend, refinance or revoke loans; decode reverts) and to explain how v1.3 works. Install it with `npx skills add PWNDAO/agent-skills`, or read [its SKILL.md](https://github.com/PWNDAO/agent-skills/blob/main/skills/pwn-protocol-v1-3/SKILL.md) directly.
+- The branch you are on may hold a later protocol version. Check the `VERSION` constants in `src/` before applying the v1.3 skill to the code here. To explain this repo's contracts, read their Solidity source: it is authoritative.
+- When you change v1.3 behaviour, errors or `deployments/protocol/v1.3.json`, check whether the v1.3 skill needs the same change.
