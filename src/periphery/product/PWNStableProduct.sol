@@ -377,8 +377,8 @@ contract PWNStableProduct is IPWNProduct {
         if (block.timestamp < loan.lastUpdateTimestamp) return 0;
 
         return loan.principal.mulDiv(
-            uint256(loanData[loanContract][loanId].apr).mulDiv(block.timestamp - loan.lastUpdateTimestamp, 365 days),
-            10 ** APR_DECIMALS
+            uint256(loanData[loanContract][loanId].apr) * (block.timestamp - loan.lastUpdateTimestamp),
+            365 days * 10 ** APR_DECIMALS
         );
     }
 
