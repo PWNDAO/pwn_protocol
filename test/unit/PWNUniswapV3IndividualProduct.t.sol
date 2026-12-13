@@ -540,10 +540,13 @@ contract PWNUniswapV3IndividualProduct_interest_Test is PWNUniswapV3IndividualPr
 
         vm.warp(elapsed1);
         uint256 interest1 = product.interest(loanContract, loanId);
-        vm.warp(elapsed2);
-        uint256 interest2 = product.interest(loanContract, loanId);
         vm.warp(elapsed1 + elapsed2);
         uint256 interestTotal = product.interest(loanContract, loanId);
+
+        // The second period starts at the loan update
+        loan.lastUpdateTimestamp = uint40(elapsed1);
+        _mockGetLOAN(loanId, loan);
+        uint256 interest2 = product.interest(loanContract, loanId);
 
         // Splitting the period can only lose the rounding of one division
         assertLe(interest1 + interest2, interestTotal);
