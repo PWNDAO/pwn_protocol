@@ -18,6 +18,8 @@ The repo also contains the Stable, Fixed and Uniswap v3 products. They are not d
 
 The [PWN Developer Docs](https://dev-docs.pwn.xyz/) and the [user docs](https://docs.pwn.xyz/) currently cover v1.3. They don't document v1.5 yet. For v1.5, read the Solidity source in this repo, [`deployments/protocol/v1.5.json`](deployments/protocol/v1.5.json) and the `pwn-protocol-v1-5` [agent skill](#ai-agents).
 
+For the new crowdsource vault claim interface, transfer semantics, and settlement accounting, see [Crowdsource repayment claims](docs/crowdsource-repayments.md).
+
 ## Deployment
 
 v1.5 is deployed on Ethereum and Sepolia.
