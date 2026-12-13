@@ -622,6 +622,42 @@ contract PWNUniswapV3SetProduct_interest_Test is PWNUniswapV3SetProductTest {
         assertEq(product.interest(loanContract, loanId), 100 ether);
     }
 
+    function test_shouldAccrueInterest_whenElapsedTimeIsShorterThanOneBasisPoint() external {
+        loan.principal = 100_000e6;
+        loan.lastUpdateTimestamp = uint40(0);
+        _mockGetLOAN(loanId, loan);
+
+        product.workaround_updateApr(loanContract, loanId, 250); // 2.5%, one basis point accrues every 126,144 seconds
+
+        vm.warp(126_143);
+        assertEq(product.interest(loanContract, loanId), 9_999_920); // 100_000e6 * 250 * 126_143 / (1e4 * 365 days)
+    }
+
+    function testFuzz_shouldAccrueSameInterest_whenSplitIntoTwoPeriods(
+        uint256 principal, uint24 apr, uint256 elapsed1, uint256 elapsed2
+    ) external {
+        principal = bound(principal, 1, 1e36);
+        apr = uint24(bound(apr, 1, 1_000_000)); // up to 10,000%
+        elapsed1 = bound(elapsed1, 0, 10 * 365 days);
+        elapsed2 = bound(elapsed2, 0, 10 * 365 days);
+
+        loan.principal = principal;
+        loan.lastUpdateTimestamp = uint40(0);
+        _mockGetLOAN(loanId, loan);
+        product.workaround_updateApr(loanContract, loanId, apr);
+
+        vm.warp(elapsed1);
+        uint256 interest1 = product.interest(loanContract, loanId);
+        vm.warp(elapsed2);
+        uint256 interest2 = product.interest(loanContract, loanId);
+        vm.warp(elapsed1 + elapsed2);
+        uint256 interestTotal = product.interest(loanContract, loanId);
+
+        // Splitting the period can only lose the rounding of one division
+        assertLe(interest1 + interest2, interestTotal);
+        assertGe(interest1 + interest2 + 1, interestTotal);
+    }
+
 }
 
 
