@@ -181,6 +181,45 @@ contract PWNCrowdsourceLenderVault_Constructor_Test is PWNCrowdsourceLenderVault
         );
     }
 
+    function test_shouldApproveAave_whenATokenExists() external {
+        aaveReserveData.aTokenAddress = makeAddr("aToken");
+        _mockAaveReserveData(aaveReserveData);
+
+        vm.expectCall(terms.creditAddress, abi.encodeWithSelector(IERC20.approve.selector, aave, type(uint256).max));
+        new PWNCrowdsourceLenderVaultHarness(
+            PWNLoan(loanContract), PWNInstallmentsProduct(product), IAaveLike(aave), "Crowdsource", "CRWD", terms
+        );
+    }
+
+    function test_shouldNotApproveAave_whenNoAToken() external {
+        vm.expectCall(terms.creditAddress, abi.encodeWithSelector(IERC20.approve.selector, aave, type(uint256).max), 0);
+        new PWNCrowdsourceLenderVaultHarness(
+            PWNLoan(loanContract), PWNInstallmentsProduct(product), IAaveLike(aave), "Crowdsource", "CRWD", terms
+        );
+    }
+
+    function test_shouldDeploy_whenApproveReturnsNothing() external {
+        // Tokens like USDT return no value from approve
+        aaveReserveData.aTokenAddress = makeAddr("aToken");
+        _mockAaveReserveData(aaveReserveData);
+        vm.mockCall(terms.creditAddress, abi.encodeWithSelector(IERC20.approve.selector), "");
+
+        vm.expectCall(terms.creditAddress, abi.encodeWithSelector(IERC20.approve.selector, loanContract, type(uint256).max));
+        vm.expectCall(terms.creditAddress, abi.encodeWithSelector(IERC20.approve.selector, aave, type(uint256).max));
+        new PWNCrowdsourceLenderVaultHarness(
+            PWNLoan(loanContract), PWNInstallmentsProduct(product), IAaveLike(aave), "Crowdsource", "CRWD", terms
+        );
+    }
+
+    function test_shouldFail_whenApproveReturnsFalse() external {
+        vm.mockCall(terms.creditAddress, abi.encodeWithSelector(IERC20.approve.selector), abi.encode(false));
+
+        vm.expectRevert("SafeERC20: ERC20 operation did not succeed");
+        new PWNCrowdsourceLenderVaultHarness(
+            PWNLoan(loanContract), PWNInstallmentsProduct(product), IAaveLike(aave), "Crowdsource", "CRWD", terms
+        );
+    }
+
 }
 
 
