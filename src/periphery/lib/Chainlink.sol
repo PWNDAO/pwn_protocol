@@ -11,8 +11,11 @@ import { safeFetchDecimals } from "pwn/periphery/utils/safeFetchDecimals.sol";
 library Chainlink {
     using Math for uint256;
 
-    /** @notice Maximum Chainlink feed price age.*/
-    uint256 public constant MAX_CHAINLINK_FEED_PRICE_AGE = 1 days;
+    /**
+     * @notice Maximum Chainlink feed price age.
+     * @dev One day plus a margin: feeds with a 24 hour heartbeat land their update shortly after the day has passed.
+     */
+    uint256 public constant MAX_CHAINLINK_FEED_PRICE_AGE = 1 days + 1 hours;
     /** @notice Grace period time for L2 Sequencer uptime feed.*/
     uint256 public constant L2_GRACE_PERIOD = 10 minutes;
     /** @notice Chainlink address of ETH asset.*/
