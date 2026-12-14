@@ -520,6 +520,23 @@ contract Chainlink_FetchPrice_Test is ChainlinkTest {
         chainlink.fetchPrice(feedRegistry, asset, denominator);
     }
 
+    function test_shouldPass_whenPriceAgeIsMaxAge() external {
+        _mockLastRoundData(aggregator, 1, 1);
+
+        vm.warp(Chainlink.MAX_CHAINLINK_FEED_PRICE_AGE + 1);
+
+        chainlink.fetchPrice(feedRegistry, asset, denominator);
+    }
+
+    function test_shouldPass_whenDailyHeartbeatUpdateIsLate() external {
+        // 24 hour heartbeat feeds land their update up to minutes after the day: about two minutes was the longest seen in a year on mainnet
+        _mockLastRoundData(aggregator, 1, 1);
+
+        vm.warp(1 + 1 days + 144);
+
+        chainlink.fetchPrice(feedRegistry, asset, denominator);
+    }
+
     function testFuzz_shouldReturnPriceAndDecimals(uint256 _price, uint8 _decimals) external {
         // Price must be > 0 because fetchPrice reverts on price <= 0
         _price = bound(_price, 1, uint256(type(int256).max));
