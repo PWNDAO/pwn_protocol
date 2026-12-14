@@ -529,7 +529,7 @@ contract Chainlink_FetchPrice_Test is ChainlinkTest {
     }
 
     function test_shouldPass_whenDailyHeartbeatUpdateIsLate() external {
-        // 24 hour heartbeat feeds land their update up to minutes after the day: 144 seconds is the worst seen on mainnet
+        // 24 hour heartbeat feeds land their update up to minutes after the day: about two minutes was the longest seen in a year on mainnet
         _mockLastRoundData(aggregator, 1, 1);
 
         vm.warp(1 + 1 days + 144);
