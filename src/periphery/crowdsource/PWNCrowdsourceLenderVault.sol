@@ -130,12 +130,13 @@ contract PWNCrowdsourceLenderVault is ERC4626, IPWNLenderCreateHook, IPWNLenderR
             })
         ));
 
-        IERC20(asset()).approve(address(loanContract), type(uint256).max);
+        // Note: forceApprove accepts tokens whose approve returns nothing (e.g. USDT) and reverts when an approval fails
+        SafeERC20.forceApprove(IERC20(asset()), address(loanContract), type(uint256).max);
 
         IAaveLike.ReserveData memory reserveData = aave.getReserveData(asset());
         aAsset = reserveData.aTokenAddress;
         if (aAsset != address(0)) {
-            IERC20(asset()).approve(address(aave), type(uint256).max);
+            SafeERC20.forceApprove(IERC20(asset()), address(aave), type(uint256).max);
         }
     }
 

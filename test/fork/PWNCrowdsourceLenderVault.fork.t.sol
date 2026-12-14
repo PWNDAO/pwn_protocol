@@ -726,3 +726,132 @@ contract PWNCrowdsourceLenderVault_FullLifecycle_ForkTest is PWNCrowdsourceLende
     }
 
 }
+
+
+contract PWNCrowdsourceLenderVault_USDT_ForkTest is PWNCrowdsourceLenderVaultForkTest {
+
+    // USDT returns no value from approve and transfer, so it is called without the IERC20 interface
+    address constant USDT = 0xdAC17F958D2ee523a2206206994597C13D831ec7;
+    address constant aUSDT = 0x23878914EFE38d27C4D67Ab83ed1b93A74D4086a;
+    address constant USDT_HOLDER = 0x5754284f345afc66a98fbB0a0Afe71e0F007B949; // Tether Treasury
+
+    uint256 loanId;
+
+    function setUp() override public virtual {
+        super.setUp();
+
+        vm.startPrank(__e.protocolTimelock);
+        __d.chainlinkFeedRegistry.proposeFeed(USDT, USD, 0x3E7d1eAB13ad0104d2750B8863b489D65364e32D);
+        __d.chainlinkFeedRegistry.confirmFeed(USDT, USD, 0x3E7d1eAB13ad0104d2750B8863b489D65364e32D);
+        vm.stopPrank();
+
+        _deployWith(USDT, 6, 100);
+
+        for (uint256 i; i < lenders.length; ++i) {
+            _usdtTransfer(USDT_HOLDER, lenders[i], initialAmount);
+            _usdtApprove(lenders[i], address(lenderVault));
+
+            vm.prank(lenders[i]);
+            lenderVault.deposit(initialAmount, lenders[i]);
+        }
+
+        _usdtTransfer(USDT_HOLDER, borrower, 3_000e6); // to cover interest
+        _usdtApprove(borrower, address(__d.loan));
+
+        vm.label(USDT, "USDT");
+    }
+
+    function _usdtTransfer(address from, address to, uint256 amount) internal {
+        vm.prank(from);
+        (bool success, ) = USDT.call(abi.encodeWithSignature("transfer(address,uint256)", to, amount));
+        require(success, "USDT transfer failed");
+    }
+
+    function _usdtApprove(address owner, address spender) internal {
+        vm.prank(owner);
+        (bool success, ) = USDT.call(abi.encodeWithSignature("approve(address,uint256)", spender, type(uint256).max));
+        require(success, "USDT approve failed");
+    }
+
+    function _createLoan() internal {
+        bytes memory proposalData = __d.products.installments.encodeProposalData(proposal, acceptorValues);
+        vm.prank(borrower);
+        loanId = __d.loan.create({
+            proposalSpec: PWNLoan.ProposalSpec({
+                proposer: address(lenderVault),
+                product: __d.products.installments,
+                proposalData: proposalData,
+                proposalInclusionProof: new bytes32[](0),
+                signature: ""
+            }),
+            lenderSpec: lenderSpec,
+            borrowerSpec: PWNLoan.BorrowerSpec({
+                createHook: IPWNBorrowerCreateHook(address(0)),
+                createHookData: ""
+            }),
+            extra: ""
+        });
+    }
+
+
+    function test_shouldApproveLoanContractAndAave() external {
+        assertEq(IERC20(USDT).allowance(address(lenderVault), address(__d.loan)), type(uint256).max);
+        assertEq(IERC20(USDT).allowance(address(lenderVault), address(lenderVault.aave())), type(uint256).max);
+        assertApproxEqRel(IERC20(aUSDT).balanceOf(address(lenderVault)), 4 * initialAmount, ERR_DELTA);
+    }
+
+    function test_loanStart() external {
+        uint256 poolingTotalAssets = lenderVault.totalAssets();
+
+        _createLoan();
+
+        assertEq(lenderVault.totalAssets(), poolingTotalAssets); // no change in total assets
+        assertEq(IERC20(aUSDT).balanceOf(address(lenderVault)), 0); // no aave deposit after loan start
+        assertEq(IERC20(USDT).balanceOf(borrower), acceptorValues.creditAmount + 3_000e6); // borrower received the credit
+        assertEq(lenderVault.loanId(), loanId);
+    }
+
+    function test_fullLifecycle_whenRepaid() external {
+        _createLoan();
+
+        // 3 months postponement
+        vm.warp(block.timestamp + 90 days);
+
+        // repay 10k a month, and every 3 months a lender withdraws 10k
+        uint256 repaidAmount;
+        uint256 i = 1;
+        uint256 debt = __d.loan.getLOANDebt(loanId);
+        while (debt > 0) {
+            uint256 amount = debt < 10_000e6 ? debt : 10_000e6;
+            vm.prank(borrower);
+            __d.loan.repay(loanId, amount);
+            repaidAmount += amount;
+
+            if (i % 3 == 0) {
+                lender = lenders[i / 12];
+                vm.prank(lender);
+                lenderVault.withdraw(10_000e6, lender, lender);
+            }
+
+            vm.warp(block.timestamp + 30 days);
+
+            debt = __d.loan.getLOANDebt(loanId);
+            ++i;
+        }
+
+        uint256 totalLendersBalance;
+        for (uint256 j; j < lenders.length; ++j) {
+            lender = lenders[j];
+            vm.startPrank(lender);
+            lenderVault.redeem(lenderVault.balanceOf(lender), lender, lender);
+            vm.stopPrank();
+
+            totalLendersBalance += IERC20(USDT).balanceOf(lender);
+        }
+
+        assertEq(lenderVault.totalSupply(), 0); // no shares left
+        assertApproxEqAbs(lenderVault.totalAssets(), 0, 2); // no assets left (only dust)
+        assertApproxEqRel(totalLendersBalance, repaidAmount + 20_000e6, ERR_DELTA); // all assets are claimed
+    }
+
+}
